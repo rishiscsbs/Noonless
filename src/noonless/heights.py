@@ -155,7 +155,8 @@ def buildings_google(area: Area, grid: Grid) -> tuple[np.ndarray, dict]:
         "source": "Google Open Buildings 2.5D Temporal v1 (building_height where building_presence >= 0.5)",
         "fallback": False, "year": year, "tiles": [t for t, _ in tiles],
         "imagery_window": [fmt(min(starts)), fmt(max(ends))] if starts else None,
-        "licence": "CC BY 4.0 (Google Open Buildings); credit: Google Research",
+        "licence": "CC BY 4.0 or ODbL 1.0 (user's choice). Cite: Sirko et al., High-Resolution Building and "
+                   "Road Detection from Sentinel-2, 2023, arXiv:2310.11622. Contains Copernicus Sentinel-2 data",
     }
 
 
@@ -235,7 +236,9 @@ def trees_meta(area: Area, grid: Grid) -> tuple[np.ndarray, dict]:
     return canopy, {
         "source": "Meta/WRI global canopy height v2 (dinov3_global_chm_v2_ml3)", "fallback": False,
         "tiles": keys, "imagery_dates": sorted(d for d in dates if d),
-        "licence": "CC BY 4.0; credit: Meta and World Resources Institute",
+        "licence": "CC BY 4.0 as listed on registry.opendata.aws/dataforgood-fb-forests (v2 not separately "
+                   "confirmed). Credit: Meta and World Resources Institute (WRI), High Resolution Canopy Height "
+                   "Maps; source imagery (c) Maxar",
     }
 
 
