@@ -102,7 +102,9 @@ def create_app(area: Area) -> Flask:
             slides.append({"name": name, "title": title, "time": time, "clock": clock, "night": elev <= 0,
                            "elevation": round(elev, 1), "azimuth": round(azi, 1),
                            "shade_pct": round(shapes3d.open_ground_shade_pct(area, LANDING_DATE, time))})
+        day = sun.day_table(area, LANDING_DATE, freq="15min")  # moves the drawn sun and shadows between the slides
         return {"area": area.name, "width_m": round(2 * area.radius_m), "date": LANDING_DATE, "slides": slides,
+                "sun": [[round(float(e), 1), round(float(a), 1)] for e, a in zip(day["elevation"], day["azimuth"])],
                 "osm_buildings": bool(sources["buildings"]["fallback"])}
 
     @app.get("/")

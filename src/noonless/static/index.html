@@ -9,6 +9,9 @@
 <link rel="preload" href="/static/fonts/AnekLatin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
 <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+<script>
+  try { if (sessionStorage.getItem('from-street')) { sessionStorage.removeItem('from-street'); document.documentElement.classList.add('arriving'); } } catch { /* opens without the fade */ }
+</script>
 <style>
   /* Anek Latin by Ek Type, SIL Open Font License (fonts/OFL.txt) */
   @font-face {
@@ -33,6 +36,12 @@
     font-variant-numeric: tabular-nums;
   }
   h1, h2, p { margin: 0; }
+
+  /* Arriving from the landing page: open in its cream, then settle onto the map */
+  #veil { position: absolute; inset: 0; background: var(--cream); pointer-events: none; opacity: 0; transition: opacity .5s var(--ease); }
+  .arriving #veil { opacity: 1; }
+  #map { transition: transform .7s var(--ease); }
+  .arriving #map { transform: scale(1.06); }
 
   /* Map */
   #map { position: absolute; inset: 0; font: inherit; }
@@ -178,6 +187,7 @@
 </head>
 <body>
 <main id="map" aria-label="Map. Choose a start and an end"></main>
+<div id="veil" aria-hidden="true"></div>
 
 <div id="tools">
   <!-- Seen from above, like the map: the rim is the horizon, the middle is straight overhead. -->
@@ -237,6 +247,8 @@ const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const INK = '#17261f', SHADE = '#17563f';
 const still = matchMedia('(prefers-reduced-motion: reduce)');
+const lift = () => document.documentElement.classList.remove('arriving');  // the cream opening, after the landing page
+setTimeout(lift, 2500);  // a slow map must not stay covered
 const phone = matchMedia('(max-width: 600px), (max-width: 820px) and (orientation: portrait)');
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -661,12 +673,13 @@ if (/^([01]\d|2[0-3]):[0-5]\d$/.test(asked || '')) $('time').value = asked;
     areaBox = new maplibregl.LngLatBounds([w, s], [e, n]);
     setView(false);
     map.stop(); fit(areaBox);
+    map.once('idle', lift); setTimeout(lift, 700);
     map.on('click', pick);
     const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12 });
     map.on('mousemove', 'streets', ev => tip.setLngLat(ev.lngLat).setText(`${Math.round(ev.features[0].properties.sun_share * 100)}% in sun`).addTo(map));
     map.on('mouseleave', 'streets', () => tip.remove());
     loadTime();
-  } catch (e) { setStatus(`Could not load the study area: ${e.message}`, true); }
+  } catch (e) { lift(); setStatus(`Could not load the study area: ${e.message}`, true); }
 })();
 </script>
 </body>

@@ -8,6 +8,9 @@
 <meta name="theme-color" content="#f4ecdd">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23f4ecdd' d='M0 0h32v32H0z'/%3E%3Cpath fill='%2317563f' d='M8 6v20h20z'/%3E%3C/svg%3E">
 <link rel="preload" href="/static/fonts/AnekLatin.woff2" as="font" type="font/woff2" crossorigin>
+<!-- fetched early, so the map opens without a wait -->
+<link rel="prefetch" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" as="script">
+<link rel="prefetch" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css" as="style">
 <style>
   /* Anek Latin by Ek Type, SIL Open Font License (fonts/OFL.txt) */
   @font-face {
@@ -18,8 +21,8 @@
     --cream: #fffaf0; --ink: #17261f; --ink-2: #3b4a41; --sun: #e8811a;
     --fg: var(--ink); --bg: var(--cream);  /* swapped on dark scenes */
     --lift: 0 1px 2px rgb(40 32 16 / .2), 0 8px 24px rgb(40 32 16 / .2);
-    --ease: cubic-bezier(.22, 1, .36, 1);
-    --edge: 56px; --card-w: clamp(152px, 13.5vw, 208px);
+    --ease: cubic-bezier(.22, 1, .36, 1); --glide: cubic-bezier(.45, .05, .15, 1);
+    --edge: 56px; --card-w: clamp(152px, 13.5vw, 208px); --gap: 16px;
   }
   * { box-sizing: border-box; }
   html { height: 100%; }
@@ -34,30 +37,41 @@
   :focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-  /* Scenes: every one is laid out for the full window, so a card is a small view of the real thing */
-  #stage { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
-  .scene { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; height: 100lvh; transform-origin: 0 0; }
-  .scene svg, .scene img { display: block; width: 100%; height: 100%; }
-  .scene img { object-fit: cover; }
-  #stage .photo::after {  /* keeps the title readable on any photo */
+  /* The street: layers that only slide, lean and fade */
+  #stage { position: fixed; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; z-index: 0; overflow: hidden; }
+  #zoom, .old { position: absolute; inset: 0; }
+  .layer { position: absolute; top: 0; left: 0; will-change: transform, opacity; }
+  .fill { width: 100%; height: 100%; will-change: opacity; }
+  .layer svg, .fill img { display: block; width: 100%; height: 100%; }
+  .sun, .low { border-radius: 50%; background: #f3ab2e; }
+  .low { inset: 0; background: #e4611c; }
+  .photo { background: center / cover; }
+  .fill img { object-fit: cover; }
+  .photo::after {  /* keeps the title readable on any photo */
     content: ""; position: absolute; inset: 0;
     background: linear-gradient(90deg, rgb(12 22 18 / .78), rgb(12 22 18 / .5) 50%, rgb(12 22 18 / .3));
   }
+  #cover { position: fixed; inset: 0; z-index: 2; opacity: 0; pointer-events: none; background: #f4ecdd; }  /* the map page's own cream */
+  .leaving #cover { pointer-events: auto; }
 
   header, #words, #cards, #controls, footer { position: relative; z-index: 1; }
   header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; padding: 20px var(--edge); }
   .logo { font-size: 24px; line-height: 32px; font-weight: 600; font-stretch: 125%; text-decoration: none; }
   header nav a { display: block; padding: 8px 0; font-size: 18px; font-weight: 500; text-underline-offset: 4px; }
 
-  #words { align-self: center; padding: 16px 0 24px var(--edge); transition: color .2s var(--ease); }
+  #words { align-self: center; padding: 16px 0 24px var(--edge);}
   #when { font-size: 22px; line-height: 28px; font-weight: 500; }
   #title {
-    margin-left: -.03em; overflow: hidden; font-size: min(12.4vw, 25vh, 196px); line-height: 1.16; font-weight: 600; font-stretch: 75%; letter-spacing: -.02em;
+    margin-left: -.03em; font-size: min(12.4vw, 25vh, 196px); line-height: 1.16; font-weight: 600; font-stretch: 75%; letter-spacing: -.02em;
     margin-block: -.08em 0;  /* room for the tail of the g */
   }
-  #title span { display: block; }
   #fact { font-size: 24px; line-height: 32px; font-weight: 500; }
   #what { max-width: 440px; margin-top: 8px; }
+  #when, #title, #fact { transition: opacity .42s var(--ease), transform .42s var(--ease); }
+  #title { transition-delay: .06s; }
+  #fact { transition-delay: .12s; }
+  .gone :is(#when, #title, #fact) { opacity: 0; transform: translateY(-12px); transition-duration: .16s; transition-delay: 0s; }
+  .below :is(#when, #title, #fact) { transform: translateY(24px); transition: none; }
   .go {
     display: inline-block; margin-top: 24px; padding: 0 24px; border-radius: 10px; background: var(--fg); color: var(--bg);
     font-size: 18px; line-height: 52px; font-weight: 600; text-decoration: none; transition: transform .15s var(--ease);
@@ -65,9 +79,19 @@
   .go:active, #controls button:active { transform: scale(.98); }
 
   /* Cards */
-  #cards { align-self: end; display: flex; gap: 16px; padding-right: var(--edge); margin: 0; list-style: none; padding-left: 0; }
-  .card { width: var(--card-w); }
-  .card a { display: block; border-radius: 14px; background: var(--cream); color: var(--ink); text-decoration: none; box-shadow: var(--lift); }
+  #cards { align-self: end; display: grid; width: calc(3 * var(--card-w) + 2 * var(--gap) + var(--edge)); padding: 0; margin: 0; list-style: none; }
+  .card {
+    grid-area: 1 / 1; width: var(--card-w); transform: translateX(calc(var(--seat, 0) * (var(--card-w) + var(--gap))));
+    transition: transform .8s var(--glide), opacity .5s var(--glide);
+  }
+  .card.up { opacity: 0; pointer-events: none; transform: translateX(calc(var(--seat, 0) * (var(--card-w) + var(--gap)))) translateY(-32px); }
+  .card.wait { opacity: 0; }
+  .card.jump { transition: none; }
+  .card a { display: block; border-radius: 14px; background: var(--cream); color: var(--ink); text-decoration: none; box-shadow: var(--lift); transition: transform .25s var(--ease); }
+  .card a:hover, .card a:focus-visible { transform: translateY(-6px); }
+  .card a:active { transform: translateY(-3px); }
+  .card.picked a { transform: translateY(-16px) scale(1.04); transition-duration: .5s; }
+  .view svg, .view img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .view { position: relative; overflow: hidden; height: calc(var(--card-w) * 1.05); border-radius: 14px; }
   .label { padding: 8px 14px 12px; }
   .label h3 { font-size: 28px; line-height: 32px; font-weight: 600; font-stretch: 75%; }
@@ -85,10 +109,8 @@
   #ground::before { content: ""; position: absolute; left: 0; right: 0; top: 44px; height: 3px; background: var(--fg); opacity: .45; }
   #done { position: absolute; left: 0; right: 0; top: 44px; height: 3px; background: var(--fg); transform-origin: 0 0; }
   #sunRun { position: absolute; left: 0; width: 0; top: 45px; }
-  #sunRise { position: absolute; left: 0; top: 0; }
-  #sunDot { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--sun); border: 2px solid var(--fg); }
+  #sunDot { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--sun); border: 2px solid var(--fg); transition: background-color .3s var(--ease); }
   .dark #sunDot.down { background: #7d8a84; }
-  #done, #sunRun, #sunRise { transition: transform .8s var(--ease); }
   #count { font-size: 44px; line-height: 48px; font-weight: 600; font-stretch: 75%; }
 
   footer { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 4px 32px; padding: 8px var(--edge); font-size: 14px; line-height: 20px; color: var(--ink); background: var(--cream); text-wrap: balance; }
@@ -97,12 +119,14 @@
   #words, #cards, #controls { animation: arrive .5s var(--ease) backwards; }
   #cards { animation-delay: .06s; }
   #controls { animation-delay: .12s; }
+  header, #words, #controls, footer { transition: opacity .25s var(--ease), color .2s var(--ease); }
+  .leaving :is(header, #words, #controls, footer, .card:not(.picked)) { opacity: 0; }
 
   @media (max-width: 1100px) { :root { --edge: 32px; } body { column-gap: 24px; } footer { flex-direction: column; } }
 
   /* Phone */
   @media (max-width: 560px), (max-width: 900px) and (orientation: portrait) {
-    :root { --edge: 20px; --card-w: calc((100vw - 60px) / 3); }
+    :root { --edge: 20px; --card-w: calc((100vw - 60px) / 3); --gap: 10px; }
     body { grid-template: auto auto minmax(0, 1fr) auto auto / minmax(0, 1fr); column-gap: 0; font-size: 17px; line-height: 24px; }
     header { padding: 12px var(--edge); }
     .logo { font-size: 20px; }
@@ -112,7 +136,7 @@
     #fact { font-size: 20px; line-height: 24px; max-width: 280px; }
     #what { max-width: 280px; }
     .go { margin-top: 16px; line-height: 48px; }
-    #cards { gap: 10px; padding: 0 var(--edge); }
+    #cards { width: auto; padding: 0 var(--edge); }
     .card a, .view { border-radius: 12px; }
     .view { height: min(calc(var(--card-w) * 1.05), 16vh); }
     .label { padding: 4px 10px 8px; }
@@ -152,7 +176,7 @@
   }
   /* Phone on its side */
   @media (max-height: 520px) and (orientation: landscape) {
-    :root { --card-w: 116px; }
+    :root { --card-w: 116px; --gap: 12px; }
     header { padding-block: 0; }
     header nav a { padding: 4px 0; }
     #words { padding-block: 0 4px; }
@@ -164,7 +188,6 @@
     .label { padding: 4px 10px 6px; }
     .label h3 { font-size: 22px; line-height: 26px; }
     .label p { font-size: 14px; line-height: 16px; }
-    #cards { gap: 12px; }
     #controls { padding-block: 0; }
     footer { font-size: 12px; line-height: 16px; padding-block: 4px; }
   }
@@ -182,7 +205,7 @@
 </style>
 </head>
 <body>
-<div id="stage" aria-hidden="true"></div>
+<div id="stage" aria-hidden="true"><div id="zoom"></div></div>
 
 <header>
   <a class="logo" href="/">Noonless</a>
@@ -206,200 +229,328 @@
   <button id="prev" aria-label="Previous time"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
   <button id="next" aria-label="Next time"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button>
   <!-- The line is the ground. The sun stands above it at its real height, and below it at night. -->
-  <div id="ground" aria-hidden="true"><div id="done"></div><div id="sunRun"><div id="sunRise"><div id="sunDot"></div></div></div></div>
+  <div id="ground" aria-hidden="true"><div id="done"></div><div id="sunRun"><div id="sunDot"></div></div></div>
   <span id="count" aria-hidden="true"></span>
 </div>
 
 <footer><span id="scope"></span><span id="credits"></span></footer>
+<div id="cover" aria-hidden="true"></div>
 
 <script>
 const FACTS = /*FACTS*/null;
 const $ = id => document.getElementById(id);
-const slides = FACTS.slides, N = slides.length;
+const slides = FACTS.slides, N = slides.length, DAY = 1440;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-const EASE = 'cubic-bezier(.22, 1, .36, 1)', GROW = 800;
+const MOVE = 850, LEAVE = 700;  // milliseconds: one change of time, and the zoom into the map
+slides.forEach(s => { const [h, m] = s.time.split(':'); s.min = h * 60 + +m; });
 
 /* ---------- the drawn street ----------
-   One street corner, seen looking north, so east is on the right. 38 units = 1 m.
-   Shadows of the trees and people use the real sun for each slide: a point h metres up lands
-   h / tan(elevation) metres away, opposite the sun. North-south distances are drawn at 35%. */
+   One street, seen looking south, so the sun crosses from left (east) to right (west).
+   38 units = 1 m in a 1600 x 900 drawing; distances towards the viewer are drawn at 35%. */
 const M = 38, DEEP = 0.35;
-const LOOK = {
-  morning:   { sky: ['#f3cfa6', '#f8ead0'], wall: '#fbf0dc', a: '#e7b48e', b: '#cfd6bd', c: '#f0dcb6', trim: '#17563f', roof: '#b9593a', glass: '#4b635a', walk: '#e6d5b6', road: '#cdb994', leaf: ['#5d8a5c', '#7ba36f'], dim: '#7a5b3d' },
-  noon:      { sky: ['#bcdcdc', '#eef2e2'], wall: '#fffdf6', a: '#f0c4a0', b: '#dbe3c9', c: '#fbeccb', trim: '#17563f', roof: '#c9653f', glass: '#4f6c64', walk: '#f3e8cf', road: '#ded0b0', leaf: ['#4f8553', '#76a868'], dim: '#5d5a45' },
-  afternoon: { sky: ['#ec9a52', '#f8d59c'], wall: '#fae0b2', a: '#dd9566', b: '#c9c69a', c: '#f2cd8f', trim: '#17563f', roof: '#a94a2a', glass: '#5b5a45', walk: '#e8c893', road: '#cfa871', leaf: ['#55794a', '#7d9858'], dim: '#6f3f1e' },
-  night:     { sky: ['#0b181c', '#1c3638'], wall: '#1f3636', a: '#2b4140', b: '#263d38', c: '#304642', trim: '#0f2323', roof: '#3a3330', glass: '#e9b457', walk: '#1a2d2d', road: '#13211f', leaf: ['#16302a', '#1f3f34'], dim: '#000000' }
-};
-function drawScene(s) {
-  const c = LOOK[s.name], el = s.elevation * Math.PI / 180, az = s.azimuth * Math.PI / 180;
-  const run = s.night ? 0 : 1 / Math.tan(el), ex = -Math.sin(az) * run, ny = -Math.cos(az) * run;  // metres east and north per metre of height
-  const rect = (x, y, w, h, f, o = '') => `<path fill="${f}" d="M${x} ${y}h${w}v${h}h${-w}z" ${o}/>`;
-  const dark = `fill="${c.dim}" opacity=".34"`;
-  // the shadow of a ball of leaves: a circle stretched away from the sun
-  const ballShade = (x, y, h, r) => {
-    const pts = [];
-    for (let i = 0; i < 28; i++) {
-      const t = i / 28 * 2 * Math.PI, e = Math.cos(t) * r, n = Math.sin(t) * r;
-      const along = -e * Math.sin(az) - n * Math.cos(az), k = along * (1 / Math.sin(el) - 1);
-      pts.push(`${(x + (ex * h + e - Math.sin(az) * k) * M).toFixed(1)} ${(y - (ny * h + n - Math.cos(az) * k) * M * DEEP).toFixed(1)}`);
-    }
-    return `M${pts.join('L')}z`;
-  };
-  const tree = (x, y, h, r) => {
-    const balls = [[0, h - r, r], [-r * .8, h - r * 1.45, r * .72], [r * .85, h - r * 1.35, r * .74], [r * .2, h - r * .45, r * .62]];
-    const shade = s.night ? '' : `<g ${dark}><path d="${balls.map(b => ballShade(x + b[0] * M, y, b[1], b[2])).join('')}"/></g><path fill="none" stroke="${c.dim}" stroke-width="7" opacity=".34" d="M${x} ${y - 2}L${x + ex * (h - r * 2) * M} ${y - 2 - ny * (h - r * 2) * M * DEEP}"/>`;
-    return [shade, `<path fill="${s.night ? '#101d1a' : '#6b4d33'}" d="M${x - 7} ${y}L${x - 4} ${y - (h - r) * M}h8L${x + 7} ${y}z"/>` +
-      balls.map((b, i) => `<circle cx="${x + b[0] * M}" cy="${y - b[1] * M}" r="${b[2] * M}" fill="${c.leaf[0]}"/>`).join('') +
-      balls.map(b => `<circle cx="${x + (b[0] + (s.night ? 0 : -Math.sign(ex) * b[2] * .16)) * M}" cy="${y - (b[1] + b[2] * .2) * M}" r="${b[2] * M * .72}" fill="${c.leaf[1]}"/>`).join('')];
-  };
-  // a walker, 1.7 m tall; by day under an umbrella
-  const person = (x, y, dir, shirt) => {
-    const body = f => `<g transform="scale(${dir} 1)"><circle cx="1" cy="-59" r="6" fill="${f || '#6a4630'}"/><path fill="${f || shirt}" d="M-8 -52q9 -4 17 0l2 26h-20z"/><path fill="none" stroke="${f || '#24352d'}" stroke-width="6.5" stroke-linecap="round" d="M-2 -26l-9 25M4 -26l9 24"/>` +
-      (s.night ? `<path fill="none" stroke="${f || shirt}" stroke-width="4.5" stroke-linecap="round" d="M6 -47l5 18"/>` : `<path fill="none" stroke="${f || '#24352d'}" stroke-width="2.5" d="M12 -36V-88"/><path fill="none" stroke="${f || shirt}" stroke-width="4.5" stroke-linecap="round" d="M4 -47l8 9"/><path fill="${f || '#c4500f'}" d="M-20 -72a32 24 0 0 1 64 0q-8 -5 -16 0q-8 -5 -16 0q-8 -5 -16 0q-8 -5 -16 0z"/>`) + '</g>';
-    const flat = Math.max(ny * DEEP, .24);  // people are drawn flat, so keep a little width when the sun is side on
-    return [s.night ? '' : `<g opacity=".34" transform="matrix(1 0 ${-ex} ${flat} ${x} ${y})">${body(c.dim)}</g>`, `<g transform="translate(${x} ${y})">${body('')}</g>`];
-  };
-  // roof edges stick out half a metre; on a south wall their shadow drops by tan(elevation) / cos(angle to south)
-  const eave = s.night ? 0 : Math.min(.5 * Math.tan(el) / Math.max(.05, -Math.cos(az)), 3) * M;
-  const house = (x, w, top, f, roofC) => rect(x, top, w, 640 - top, f) + (eave ? rect(x, top, w, eave, c.dim, 'opacity=".16"') : '') + rect(x - 8, top - 10, w + 16, 14, roofC);
-  const win = (x, y, w = 40, h = 56, lit = true) => rect(x - 4, y - 4, w + 8, h + 8, c.trim, 'opacity=".5"') + rect(x, y, w, h, s.night && !lit ? '#162a29' : c.glass) + rect(x + w / 2 - 1.5, y, 3, h, c.trim, 'opacity=".6"');
+const DAYLIGHT = { wall: '#fffdf6', a: '#f0c4a0', b: '#dbe3c9', c: '#fbeccb', trim: '#17563f', roof: '#c9653f', glass: '#4f6c64', walk: '#f3e8cf', road: '#ded0b0', leaf: ['#4f8553', '#76a868'], trunk: '#6b4d33', line: '#5d5a45' };
+const DARK = { night: true, wall: '#1f3636', a: '#2b4140', b: '#263d38', c: '#304642', trim: '#0f2323', roof: '#3a3330', glass: '#e9b457', walk: '#1a2d2d', road: '#13211f', leaf: ['#16302a', '#1f3f34'], trunk: '#101d1a', line: '#000000' };
+const SHADOW = '#5a4a33';
+const SKIES = { night: ['#0b181c', '#1c3638'], noon: ['#bcdcdc', '#eef2e2'], dawn: ['#f3cfa6', '#f8ead0'], dusk: ['#ec9a52', '#f8d59c'] };
+const TREES = [[884, 700, 7.6, 1.95], [1486, 704, 6.4, 1.7], [1240, 700, 4.6, 1.2]];
+const PEOPLE = [[430, 806, 1, '#f4ecdd'], [1140, 718, -1, '#7a9a86'], [180, 768, 1, '#8c4a5a']];
+const STARS = [[830, 60], [905, 130], [990, 50], [1090, 110], [1190, 60], [1330, 100], [1440, 46], [1540, 120]];
+
+const rect = (x, y, w, h, f, o = '') => `<path fill="${f}" d="M${x} ${y}h${w}v${h}h${-w}z" ${o}/>`;
+function buildings(c) {
+  const house = (x, w, top, f, roof) => rect(x, top, w, 644 - top, f) + rect(x - 8, top - 10, w + 16, 14, roof);
+  const win = (x, y, w = 40, h = 56, lit = true) => rect(x - 4, y - 4, w + 8, h + 8, c.trim, 'opacity=".5"') + rect(x, y, w, h, c.night && !lit ? '#162a29' : c.glass) + rect(x + w / 2 - 1.5, y, 3, h, c.trim, 'opacity=".6"');
   const awning = (x, y, w, f) => { let o = rect(x, y, w, 10, f); for (let i = 0; i * 24 < w; i++) o += `<path fill="${i % 2 ? c.wall : f}" d="M${x + i * 24} ${y + 10}h24l-5 30h-24z"/>`; return o; };
-  const t = [tree(884, 700, 7.6, 1.95), tree(1486, 704, 6.4, 1.7), tree(1240, 700, 4.6, 1.2)];
-  const p = [person(430, 806, 1, '#f4ecdd'), person(1140, 718, -1, '#7a9a86'), person(180, 768, 1, '#8c4a5a')];
-  const id = `sky-${s.name}`;
-  return `<svg viewBox="${frame()}" preserveAspectRatio="xMidYMax slice"><defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${c.sky[0]}"/><stop offset=".7" stop-color="${c.sky[1]}"/></linearGradient></defs>
-    <path fill="url(#${id})" d="M-800 -600h3200v1500h-3200z"/>
-    ${s.night ? [[830, 60], [905, 130], [990, 50], [1090, 110], [1190, 60], [1330, 100], [1440, 46], [1540, 120]].map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="2" fill="#cfd8cf"/>`).join('') : ''}
-    ${house(956, 210, 270, c.a, c.roof)}${win(990, 380, 40, 56)}${win(1080, 380, 40, 56, false)}${win(990, 500, 40, 56, false)}${rect(1076, 520, 52, 120, c.trim)}
-    ${rect(1188, 128, 44, 40, c.trim)}${rect(1194, 168, 6, 20, c.trim)}${rect(1220, 168, 6, 20, c.trim)}
-    ${house(1166, 226, 188, c.c, c.trim)}${[0, 1, 2].map(i => win(1192, 300 + i * 104, 44, 56, i !== 1) + win(1262, 300 + i * 104, 44, 56, i === 1) + win(1332, 300 + i * 104, 36, 56, i === 2)).join('')}
-    ${house(1392, 420, 320, c.b, c.roof)}${win(1424, 424)}${win(1520, 424, 40, 56, false)}${win(1616, 424)}${rect(1416, 540, 300, 100, c.glass, 'opacity=".8"')}${awning(1410, 520, 312, c.roof)}
-    ${rect(-800, 84, 1560, 556, c.wall)}${eave ? rect(-800, 84, 1560, eave, c.dim, 'opacity=".1"') : ''}${rect(-800, 70, 1572, 16, c.trim)}${rect(-800, 606, 1560, 34, c.trim, 'opacity=".85"')}
-    ${rect(-800, 640, 3200, 84, c.walk)}${rect(-800, 724, 3200, 8, c.dim, 'opacity=".28"')}${rect(-800, 732, 3200, 200, c.road)}
-    ${[-40, 160, 360, 560, 760, 960, 1160, 1360, 1560].map(x => rect(x, 872, 96, 6, c.wall, 'opacity=".7"')).join('')}
-    ${t.map(q => q[0]).join('')}${p.map(q => q[0]).join('')}${t.map(q => q[1]).join('')}${p.map(q => q[1]).join('')}
-  </svg>`;
+  return house(956, 210, 270, c.a, c.roof) + win(990, 380) + win(1080, 380, 40, 56, false) + win(990, 500, 40, 56, false) + rect(1076, 520, 52, 124, c.trim) +
+    rect(1188, 128, 44, 40, c.trim) + rect(1194, 168, 6, 20, c.trim) + rect(1220, 168, 6, 20, c.trim) +
+    house(1166, 226, 188, c.c, c.trim) + [0, 1, 2].map(i => win(1192, 300 + i * 104, 44, 56, i !== 1) + win(1262, 300 + i * 104, 44, 56, i === 1) + win(1332, 300 + i * 104, 36, 56, i === 2)).join('') +
+    house(1392, 420, 320, c.b, c.roof) + win(1424, 424) + win(1520, 424, 40, 56, false) + win(1616, 424) + rect(1416, 540, 300, 104, c.glass, 'opacity=".8"') + awning(1410, 520, 312, c.roof) +
+    rect(-800, 84, 1560, 560, c.wall) + rect(-800, 70, 1572, 16, c.trim) + rect(-800, 606, 1560, 38, c.trim, 'opacity=".85"');
 }
-// The part of the 1600 x 900 drawing that fits this window. Narrow windows keep the plain wall, where the title goes.
-function frame() {
-  const w = Math.min(1600, 900 * innerWidth / innerHeight);
-  return `${((1600 - w) * .4).toFixed(0)} 0 ${w.toFixed(0)} 900`;
+const ground = c => rect(-800, 640, 3200, 84, c.walk) + rect(-800, 724, 3200, 8, c.line, 'opacity=".28"') + rect(-800, 732, 3200, 200, c.road) +
+  [-240, -40, 160, 360, 560, 760, 960, 1160, 1360, 1560, 1760].map(x => rect(x, 872, 96, 6, c.wall, 'opacity=".7"')).join('');
+function tree([x, y, h, r], c) {  // c is null for its shadow
+  const balls = [[0, h - r, r], [-r * .8, h - r * 1.45, r * .72], [r * .85, h - r * 1.35, r * .74], [r * .2, h - r * .45, r * .62]];
+  const leaf = (k, dy, f) => balls.map(b => `<circle cx="${x + b[0] * M}" cy="${y - (b[1] + b[2] * dy) * M}" r="${b[2] * M * k}" fill="${f}"/>`).join('');
+  return `<path fill="${c ? c.trunk : SHADOW}" d="M${x - 7} ${y}L${x - 4} ${y - (h - r) * M}h8L${x + 7} ${y}z"/>` + leaf(1, 0, c ? c.leaf[0] : SHADOW) + (c ? leaf(.72, .2, c.leaf[1]) : '');
 }
-// Smaller copies of a photo: 640 wide for cards, or just enough for this screen.
-function photoSize(card) {
-  if (card) return 640;
+function person([x, y, dir, shirt], c) {  // 1.7 m tall; by day under an umbrella
+  const f = own => c ? own : SHADOW;
+  return `<g transform="translate(${x} ${y}) scale(${dir} 1)"><circle cx="1" cy="-59" r="6" fill="${f('#6a4630')}"/><path fill="${f(shirt)}" d="M-8 -52q9 -4 17 0l2 26h-20z"/><path fill="none" stroke="${f('#24352d')}" stroke-width="6.5" stroke-linecap="round" d="M-2 -26l-9 25M4 -26l9 24"/>` +
+    (c && c.night ? `<path fill="none" stroke="${shirt}" stroke-width="4.5" stroke-linecap="round" d="M6 -47l5 18"/>` : `<path fill="none" stroke="${f('#24352d')}" stroke-width="2.5" d="M12 -36V-88"/><path fill="none" stroke="${f(shirt)}" stroke-width="4.5" stroke-linecap="round" d="M4 -47l8 9"/>` + (c ? '<path fill="#c4500f" d="M-20 -72a32 24 0 0 1 64 0q-8 -5 -16 0q-8 -5 -16 0q-8 -5 -16 0q-8 -5 -16 0z"/>' : `<ellipse cx="12" cy="-80" rx="32" ry="30" fill="${SHADOW}"/>`)) + '</g>';
+}
+const stars = STARS.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="2" fill="#cfd8cf"/>`).join('');
+const roofline = rect(956, 260, 210, 380, SHADOW) + rect(1166, 178, 226, 462, SHADOW) + rect(1392, 310, 1000, 330, SHADOW) + rect(-800, 70, 1560, 570, SHADOW);
+
+/* ---------- the light at any minute ---------- */
+const mod = (a, b) => ((a % b) + b) % b;
+const mix = (a, b, f) => a + (b - a) * f;
+const soft = (a, b, x) => { const f = Math.min(1, Math.max(0, (x - a) / (b - a))); return f * f * (3 - 2 * f); };
+const along = (keys, x) => { for (let i = 1; i < keys.length; i++) if (x < keys[i][0]) return mix(keys[i - 1][1], keys[i][1], soft(keys[i - 1][0], keys[i][0], Math.max(x, keys[0][0]))); return keys[keys.length - 1][1]; };
+// how much of each ready-painted sky shows, by minute of the day
+// Twilight is drawn longer than it is, or it would pass in a blink between two slides.
+const DAWN = [[40, 0], [440, 1], [480, .9], [660, 0]], DUSK = [[780, 0], [960, .9], [1030, 1], [1230, 0]];
+const dark = m => m < 720 ? 1 - soft(-150, 450, m) : Math.min(soft(980, 1240, m), 1 - soft(-150, 450, m - DAY));
+function light(minute) {
+  const m = mod(minute, DAY), i = Math.floor(m / 15), f = m / 15 - i;
+  const [a, b] = [FACTS.sun[i], FACTS.sun[(i + 1) % FACTS.sun.length]], rad = Math.PI / 180;
+  const el = mix(a[0], b[0], f), east = mix(Math.sin(a[1] * rad), Math.sin(b[1] * rad), f), north = mix(Math.cos(a[1] * rad), Math.cos(b[1] * rad), f);
+  const run = 1 / Math.tan(Math.max(el, 3) * rad), up = Math.sin(el * rad);  // metres of shadow per metre of height
+  const night = dark(m);
+  return {
+    el, night, noon: 1 - night, dawn: along(DAWN, m), dusk: along(DUSK, m),
+    acrossSky: (1 - east) / 2,                                             // 0 = due east, 1 = due west
+    sunY: 600 - 510 * (up > 0 ? 1.6 * up / (1 + .6 * up) : 1.6 * up),      // 640 is the foot of the houses
+    slant: Math.min(4, Math.max(-4, east * run)), reach: Math.min(1.2, Math.max(.05, -north * run * DEEP)),
+    shade: soft(0, 24, el),
+    drift: -Math.cos((m - 480) / DAY * 2 * Math.PI)                        // sideways view, for the layers
+  };
+}
+const flat = l => Math.max(l.reach, .2);  // trees and people are drawn flat, so their shadows keep a little width
+
+/* ---------- a card's picture: the same street, standing still ---------- */
+function still_life(s) {
+  const l = light(s.min), g = (o, inner, t = '') => o > .01 ? `<g opacity="${o.toFixed(2)}" ${t}>${inner}</g>` : '';
+  const cast = (x, y, k, o, inner) => g(l.shade * o, `<g transform="translate(${-x} ${-y})">${inner}</g>`, `transform="matrix(1 0 ${-l.slant} ${-k} ${x} ${y})"`);
+  const sky = n => `<linearGradient id="card-${n}" x2="0" y2="1"><stop stop-color="${SKIES[n][0]}"/><stop offset=".7" stop-color="${SKIES[n][1]}"/></linearGradient>`;
+  const both = f => f(DAYLIGHT) + g(l.night, f(DARK)), all = rect(0, 0, 1600, 900, 'X');
+  return `<svg viewBox="770 150 690 720" preserveAspectRatio="xMidYMid slice"><defs>${Object.keys(SKIES).map(sky).join('')}</defs>` +
+    all.replace('X', 'url(#card-night)') + g(l.night, stars) + ['noon', 'dawn', 'dusk'].map(n => g(l[n], all.replace('X', `url(#card-${n})`))).join('') +
+    `<circle cx="${mix(830, 1420, l.acrossSky)}" cy="${l.sunY}" r="30" fill="${l.dusk > .5 ? '#e4611c' : '#f3ab2e'}"/>` +
+    both(buildings) + both(ground) + cast(0, 640, l.reach, .2, roofline) + TREES.map(t => cast(t[0], t[1], flat(l), .36, tree(t))).join('') + PEOPLE.map(p => cast(p[0], p[1], flat(l), .36, person(p))).join('') +
+    (l.night > .5 ? TREES.map(t => tree(t, DARK)).join('') + PEOPLE.map(p => person(p, DARK)).join('') : TREES.map(t => tree(t, DAYLIGHT)).join('') + PEOPLE.map(p => person(p, DAYLIGHT)).join('')) +
+    g(l.dawn * .16, all.replace('X', '#e9a25c')) + g(l.dusk * .24, all.replace('X', '#e07f2c')) + '</svg>';
+}
+
+/* ---------- the moving street: layers that only slide, lean and fade ---------- */
+let unit = 1, left = 0, top0 = 0, sunFrom = 0, sunTo = 0;
+const wide = [], boxes = [];
+function add(parent, cls = '') { const d = document.createElement('div'); d.className = `layer ${cls}`; parent.append(d); return d; }
+function strip(parent, y, h, inner) {  // as wide as the window, plus room to drift
+  const d = add(parent); d.innerHTML = `<svg>${inner}</svg>`; wide.push([d, y, h]); return d;
+}
+function shadow(parent, x, y, w, h, inner) {  // an upright outline, laid on the ground by its matrix
+  const d = add(parent); d.innerHTML = `<svg viewBox="${x - w / 2} ${y - h} ${w} ${h}">${inner}</svg>`; d.style.transformOrigin = '50% 100%'; boxes.push([d, x - w / 2, y - h, w, h]); return d;
+}
+const zoom = $('zoom'), sky = {};
+for (const n of ['night', 'noon', 'dawn', 'dusk']) { sky[n] = add(zoom, 'fill'); sky[n].style.background = `linear-gradient(${SKIES[n][0]}, ${SKIES[n][1]} 70%)`; }
+const world = add(zoom, 'world');
+const starry = strip(world, 0, 200, stars), sunDisc = add(world, 'sun'), lowSun = add(sunDisc, 'low');
+const town = add(world), townDay = strip(town, 40, 604, buildings(DAYLIGHT)), townNight = strip(town, 40, 604, buildings(DARK));
+const road = add(world), roadDay = strip(road, 640, 260, ground(DAYLIGHT)), roadNight = strip(road, 640, 260, ground(DARK));
+const townCast = add(world), roofShade = strip(townCast, 70, 570, roofline);
+roofShade.style.transformOrigin = '0 100%';
+const grove = add(world), treeShades = TREES.map(t => shadow(grove, t[0], t[1], t[3] * M * 3.6, t[2] * M + 4, tree(t)));
+const treesDay = strip(grove, 390, 320, TREES.map(t => tree(t, DAYLIGHT)).join('')), treesNight = strip(grove, 390, 320, TREES.map(t => tree(t, DARK)).join(''));
+const crowd = add(world), peopleShades = PEOPLE.map(p => shadow(crowd, p[0], p[1], 100, 112, person(p)));
+const peopleDay = strip(crowd, 610, 200, PEOPLE.map(p => person(p, DAYLIGHT)).join('')), peopleNight = strip(crowd, 610, 200, PEOPLE.map(p => person(p, DARK)).join(''));
+const wash = { dawn: add(zoom, 'fill'), dusk: add(zoom, 'fill') };
+wash.dawn.style.background = '#e9a25c'; wash.dusk.style.background = '#e07f2c';
+const photos = slides.map((s, i) => s.photo ? photoLayer(s, i) : null);
+
+// Fits the drawing to the window. Narrow windows keep the plain wall, where the title goes.
+function layout() {
+  const W = $('stage').clientWidth, H = $('stage').clientHeight, spare = 60;
+  unit = Math.max(W / 1600, H / 900);
+  const w = W / unit;
+  left = (1600 - w) * .4; top0 = H - 900 * unit;
+  sunFrom = Math.min(830, left + w - 70); sunTo = Math.min(1530, left + w - 40);
+  world.style.left = `${-left * unit}px`; world.style.top = `${top0}px`;
+  const put = (d, x, y, ww, h) => { d.style.left = `${x * unit}px`; d.style.top = `${y * unit}px`; d.style.width = `${ww * unit}px`; d.style.height = `${h * unit}px`; };
+  const pad = spare / unit;
+  for (const [d, y, h] of wide) { put(d, left - pad, y, w + 2 * pad, h); d.firstChild.setAttribute('viewBox', `${left - pad} ${y} ${w + 2 * pad} ${h}`); }
+  // the houses' shadow leans a long way, so its outline is drawn wider than the window
+  put(roofShade, left - 1400, 70, w + 2800, 570); roofShade.firstChild.setAttribute('viewBox', `${left - 1400} 70 ${w + 2800} 570`);
+  for (const b of boxes) put(...b);
+  put(sunDisc, -30, -30, 60, 60);
+}
+function fade(d, o) {
+  o = o < .004 ? 0 : o > .996 ? 1 : +o.toFixed(3);
+  if (d.shown === o) return;
+  d.shown = o; d.style.opacity = o; d.style.visibility = o ? '' : 'hidden';
+}
+const slide = (d, px) => { d.style.transform = `translate3d(${px.toFixed(2)}px, 0, 0)`; };
+const lean = (d, l, k, o) => { fade(d, l.shade * o); d.style.transform = `matrix(1, 0, ${(-l.slant).toFixed(4)}, ${(-k).toFixed(4)}, 0, 0)`; };
+
+// Which two times this minute lies between, and how far along.
+function between(minute) {
+  let m = mod(minute, DAY); if (m < slides[0].min) m += DAY;
+  let i = N - 1; while (slides[i].min > m) i--;
+  const end = i === N - 1 ? slides[0].min + DAY : slides[i + 1].min;
+  return { a: i, b: (i + 1) % N, f: (m - slides[i].min) / (end - slides[i].min) };
+}
+function paint(minute) {
+  const l = light(minute), d = l.drift, day = l.night > .996 ? 0 : 1;
+  fade(sky.noon, l.noon); fade(sky.dawn, l.dawn); fade(sky.dusk, l.dusk); fade(starry, l.night); slide(starry, d * 6);
+  sunDisc.style.transform = `translate3d(${(mix(sunFrom, sunTo, l.acrossSky) * unit + d * 6).toFixed(2)}px, ${(l.sunY * unit).toFixed(2)}px, 0)`;
+  fade(sunDisc, soft(-14, -8, l.el)); fade(lowSun, l.dusk);
+  slide(town, d * 12); slide(townCast, d * 12); slide(grove, d * 26); slide(crowd, d * 34); slide(road, d * 44);
+  fade(townNight, l.night); fade(roadNight, l.night); fade(treesNight, l.night); fade(peopleNight, l.night);
+  fade(townDay, day); fade(roadDay, day); fade(treesDay, day); fade(peopleDay, 1 - soft(.5, 1, l.night));
+  lean(roofShade, l, l.reach, .2);
+  treeShades.forEach(t => lean(t, l, flat(l), .36)); peopleShades.forEach(t => lean(t, l, flat(l), .36));
+  fade(wash.dawn, l.dawn * .16); fade(wash.dusk, l.dusk * .24);
+
+  const { a, b, f } = between(minute), pa = photos[a], pb = photos[b], k = soft(.1, .9, f);
+  photos.forEach((p, i) => p && i !== a && i !== b && fade(p, 0));
+  if (pa && pb) { fade(a < b ? pa : pb, 1); fade(a < b ? pb : pa, a < b ? k : 1 - k); }  // the lower one stays solid, so nothing shows through
+  else { if (pa) fade(pa, 1 - k); if (pb) fade(pb, k); }
+  const near = photos[f > .5 ? b : a];
+  document.body.classList.toggle('dark', !!near || l.night > .5);
+
+  // the small sun on the progress line: above it at its real height, back underneath at night
+  const x = mix(a + .5, b + .5, f) / N, w = $('ground').clientWidth;
+  $('done').style.transform = `scaleX(${x})`;
+  $('sunRun').style.transform = `translate3d(${x * w}px, ${mix(11, -10 - Math.max(0, l.el) / 90 * 28, soft(-25, 5, l.el))}px, 0)`;
+  $('sunDot').classList.toggle('down', l.el <= 0);
+}
+
+/* ---------- photos: smaller copies, sharp enough for this screen ---------- */
+function photoSize() {
   const need = Math.max(innerWidth, innerHeight * 1.5) * Math.min(devicePixelRatio, 2);
   return [1280, 1920].find(w => w >= need * .85) || 2560;
 }
-const photoSrc = (s, card) => `${s.photo}&w=${photoSize(card)}`;
-function scene(i, card = false) {
-  const s = slides[i], d = document.createElement('div');
-  d.className = `scene ${s.photo ? 'photo' : ''}`;
-  if (s.photo) {
-    const img = new Image();
-    img.alt = ''; img.decoding = 'async'; img.src = photoSrc(s, card);
-    if (!card) d.style.background = `url("${photoSrc(s, true)}") center / cover`;  // the card's copy shows until the sharp one is ready
-    img.onerror = () => { s.photo = null; d.classList.remove('photo'); d.style.background = ''; d.innerHTML = drawScene(s); theme(); };  // unreadable photo: draw instead
-    d.append(img);
-  } else d.innerHTML = drawScene(s);
+function photoLayer(s, i) {
+  const d = add(zoom, 'fill photo'), img = new Image();
+  img.alt = ''; img.decoding = 'async'; d.append(img);
+  d.style.backgroundImage = `url("${s.photo}&w=640")`;  // the card's copy shows until the sharp one is ready
+  d.sharpen = () => { if (!img.src) img.src = `${s.photo}&w=${photoSize()}`; };
+  img.onerror = () => { s.photo = null; photos[i] = null; d.remove(); picture(i); paint(P); };  // unreadable photo: draw instead
   return d;
 }
 
-/* ---------- cards and slides ---------- */
-let now = 0, running = [], themeTimer = 0;
-const at = i => (i + N) % N;
-const theme = () => document.body.classList.toggle('dark', !!(slides[now].night || slides[now].photo));
+/* ---------- cards ---------- */
 const shadeText = s => s.night ? 'Sun is down' : `${s.shade_pct}% in shade`;
-
-// A card shows the whole scene shrunk: this is the shrink that puts the interesting part in a w x h window.
-function shrink(w, h) {
-  const stage = $('stage').getBoundingClientRect(), k = Math.max(h / stage.height, w / stage.width) * 1.25;
-  const focusX = innerWidth < innerHeight ? .72 : .6, focusY = .62;
-  const x = Math.min(0, Math.max(w - stage.width * k, w / 2 - stage.width * k * focusX));
-  const y = Math.min(0, Math.max(h - stage.height * k, h / 2 - stage.height * k * focusY));
-  return { k, x, y, W: stage.width, H: stage.height };
-}
-const cardFor = new Map();
-function makeCard(i) {
-  const s = slides[i], li = document.createElement('li');
+const cards = slides.map(s => {
+  const li = document.createElement('li');
   li.className = 'card';
   li.innerHTML = `<a href="/map?time=${s.time}" draggable="false"><div class="view" aria-hidden="true"></div><div class="label"><h3>${s.title}</h3><p>${s.clock}</p><p>${shadeText(s)}</p></div></a>`;
-  li.querySelector('.view').append(scene(i, true));
-  cardFor.set(i, li);
+  $('cards').append(li);
   return li;
+});
+function picture(i) {
+  const s = slides[i];
+  cards[i].querySelector('.view').innerHTML = s.photo ? `<img alt="" decoding="async" draggable="false" src="${s.photo}&w=640">` : still_life(s);
 }
-function fitCards() {
-  cardFor.forEach(li => {
-    if (!li.isConnected) return;
-    const v = li.querySelector('.view'), z = shrink(v.clientWidth, v.clientHeight);
-    v.firstChild.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.k})`;
+slides.forEach((s, i) => picture(i));
+// Three cards stand in a row after the current time. The current time's own card is lifted away.
+function deal(dir) {
+  const seat = cards.map((li, i) => mod(i - now, N) - 1), place = (li, x) => li.style.setProperty('--seat', x);
+  cards.forEach((li, i) => {
+    if (seat[i] >= 0 && li.classList.contains('up') && getComputedStyle(li).opacity < .05) {  // out of sight: come in from the side
+      li.classList.add('jump', 'wait'); li.classList.remove('up'); place(li, seat[i] + dir);
+    }
+  });
+  void $('cards').offsetWidth;
+  cards.forEach((li, i) => {
+    li.classList.remove('jump', 'wait');
+    li.classList.toggle('up', seat[i] < 0);
+    if (seat[i] >= 0) place(li, seat[i]);
+    if (seat[i] < 0 && li.contains(document.activeElement)) $('go').focus({ preventScroll: true });
+    li.inert = seat[i] < 0;
   });
 }
-function words(move) {
+
+/* ---------- words ---------- */
+let wordTimer = 0;
+function write() {
   const s = slides[now];
   $('when').textContent = `${s.clock}, ${new Date(`${FACTS.date}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
-  const span = document.createElement('span');
-  span.textContent = s.title;
-  $('title').replaceChildren(span);
+  $('title').textContent = s.title;
   $('fact').textContent = s.night ? 'The sun is down, so the shortest route is best' : `${s.shade_pct}% of open ground is in shade`;
-  $('go').href = `/map?time=${s.time}`;
+}
+function speak() {  // the old words leave together, the new ones arrive one after another
+  clearTimeout(wordTimer);
+  if (still.matches) return write();
+  $('words').classList.add('gone');
+  wordTimer = setTimeout(() => {
+    write();
+    $('words').classList.add('below'); void $('words').offsetWidth;
+    $('words').classList.remove('gone', 'below');
+  }, 170);
+}
+
+/* ---------- one clock ----------
+   P is the minute being shown and V its speed. A new choice bends the clock towards it from wherever
+   it is, at the speed it already has, so quick presses never jump and never queue. */
+let now = 0, P = 0, V = 0, from = 0, speed = 0, goal = 0, began = 0, ticking = 0;
+function tick(t) {
+  const s = Math.min(1, Math.max(0, (t - began) / MOVE)), q = 1 - s, d = goal - from;
+  P = from + d * s * s * (3 - 2 * s) + speed * MOVE * s * q * q;
+  V = d * 6 * s * q / MOVE + speed * q * (1 - 3 * s);
+  if (s === 1) { P = goal = mod(goal, DAY); V = 0; }
+  paint(P);
+  ticking = s < 1 ? requestAnimationFrame(tick) : 0;
+}
+function run(to, dir) {
+  const m = slides[to].min, turns = (P - m) / DAY;
+  goal = m + DAY * (dir > 0 ? Math.ceil(turns) : dir < 0 ? Math.floor(turns) : Math.round(turns));
+  if (Math.abs(goal - P) > 1000) goal = m + DAY * Math.round(turns);  // never spin through a whole day
+  from = P; speed = V; began = performance.now();
+  if (speed * (goal - from) > 0 && Math.abs(speed) * MOVE > 3 * Math.abs(goal - from)) speed = 3 * (goal - from) / MOVE;  // no overshoot
+  if (!ticking) ticking = requestAnimationFrame(tick);
+}
+function stop() { cancelAnimationFrame(ticking); ticking = 0; V = 0; P = goal = slides[now].min; paint(P); }
+function mark() {
+  $('go').href = `/map?time=${slides[now].time}`;
   $('count').textContent = `0${now + 1}`;
-  const w = $('ground').clientWidth, x = (now + .5) / N;
-  $('done').style.transform = `scaleX(${x})`;
-  $('sunRun').style.transform = `translateX(${x * w}px)`;
-  $('sunRise').style.transform = `translateY(${s.night ? 11 : -10 - s.elevation / 90 * 28}px)`;
-  $('sunDot').classList.toggle('down', s.night);
-  clearTimeout(themeTimer);
-  if (!move) return theme();
-  themeTimer = setTimeout(theme, GROW * .5);  // text changes colour when the new scene reaches it
-  running.push(span.animate([{ transform: 'translateY(105%)' }, { transform: 'none' }], { duration: 600, easing: EASE }));
-  for (const [i, id] of ['when', 'fact'].entries())
-    running.push($(id).animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 400, delay: 120 + i * 60, easing: EASE, fill: 'backwards' }));
+  history.replaceState(null, '', now ? `#${slides[now].name}` : location.pathname);  // the back button returns to this time
 }
-function show(to) {
-  if (to === now) return;
-  running.forEach(a => a.finish()); running = [];  // a quick second press starts from a settled page
-  const view = cardFor.get(to).querySelector('.view'), r = view.getBoundingClientRect();
-  const before = new Map([...cardFor].filter(([, li]) => li.isConnected).map(([i, li]) => [i, li.getBoundingClientRect().left]));
-  const old = $('stage').lastChild, from = now, big = scene(to);
-  now = to;
-  remember();
-  $('stage').append(big);
-
-  if (still.matches) running.push(big.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 }));
-  else {
-    // start exactly where the card's picture is, then open up to the whole window
-    const z = shrink(r.width, r.height), cut = [-z.y / z.k, z.W - (r.width - z.x) / z.k, z.H - (r.height - z.y) / z.k, -z.x / z.k].map(v => `${Math.max(0, v)}px`).join(' ');
-    running.push(big.animate([
-      { transform: `translate(${r.left + z.x}px, ${r.top + z.y}px) scale(${z.k})`, clipPath: `inset(${cut} round ${14 / z.k}px)` },
-      { transform: 'none', clipPath: 'inset(0px 0px 0px 0px round 0px)' }
-    ], { duration: GROW, easing: 'cubic-bezier(.6, 0, .15, 1)' }));
-  }
-  running[0].finished.then(() => old.remove(), () => old.remove());
-
-  const list = [1, 2, 3].map(d => at(to + d));
-  if (!cardFor.has(from)) makeCard(from);
-  $('cards').replaceChildren(...list.map(i => cardFor.get(i)));
-  fitCards(); words(!still.matches);
-  if (still.matches) return;
-  for (const i of list) {
-    const li = cardFor.get(i), x = before.get(i);
-    running.push(x === undefined
-      ? li.animate([{ opacity: 0, transform: 'translateX(40px)' }, { opacity: 1, transform: 'none' }], { duration: 500, delay: 250, easing: EASE, fill: 'backwards' })
-      : li.animate([{ transform: `translateX(${x - li.getBoundingClientRect().left}px)` }, { transform: 'none' }], { duration: 700, delay: 80, easing: EASE, fill: 'backwards' }));
-  }
+function step(dir) {
+  if (leaving) return;
+  now = mod(now + dir, N);
+  mark(); deal(dir); speak();
+  if (photos[now]) photos[now].sharpen();
+  if (!still.matches) return run(now, dir);
+  $('stage').querySelectorAll('.old').forEach(o => o.remove());
+  const old = zoom.cloneNode(true);  // a short plain fade, nothing travels
+  old.removeAttribute('id'); old.classList.add('old'); $('stage').append(old);
+  stop();
+  old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).finished.then(() => old.remove(), () => {});
 }
-// Keeps the slide in the address, so the browser's back button returns to it.
-function remember() { history.replaceState(null, '', now ? `#${slides[now].name}` : location.pathname); }
-const step = d => show(at(now + d));
+
+/* ---------- into the map ---------- */
+let leaving = 0, zooming = [];
+function leave(link, card) {
+  if (leaving) return;
+  const move = !still.matches, time = move ? LEAVE : 200;
+  leaving = setTimeout(() => { location.href = link.href; }, time);
+  try { sessionStorage.setItem('from-street', '1'); } catch { /* the map then opens without its fade */ }
+  zooming = [$('cover').animate([{ opacity: 0 }, { opacity: 1 }], { duration: move ? 420 : 200, delay: move ? 220 : 0, easing: 'ease-in-out', fill: 'both' })];
+  if (!move) return;
+  document.body.classList.add('leaving');
+  let x = 62, y = 84;  // down to the pavement
+  if (card) {
+    const r = card.getBoundingClientRect();
+    x = (r.left + r.width / 2) / innerWidth * 100; y = (r.top + r.height / 2) / innerHeight * 100;
+    card.classList.add('picked');
+    run(cards.indexOf(card), 0);  // the light turns to the time that was picked
+  }
+  zoom.style.transformOrigin = `${x}% ${y}%`;
+  zooming.push(zoom.animate([{ transform: 'none' }, { transform: 'scale(2.2)' }], { duration: LEAVE, easing: 'cubic-bezier(.5, 0, .3, 1)', fill: 'forwards' }));
+}
+function settle() {  // back from the map: nothing may still cover the street
+  clearTimeout(leaving); leaving = 0;
+  zooming.forEach(a => a.cancel()); zooming = [];
+  document.body.classList.remove('leaving');
+  cards.forEach(c => c.classList.remove('picked'));
+  stop();
+}
+addEventListener('pageshow', e => { if (e.persisted) settle(); });
+document.addEventListener('click', e => {
+  const link = e.target.closest('a[href^="/map"]');
+  if (!link || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;  // new tabs open as usual
+  e.preventDefault();
+  leave(link, link.closest('.card'));
+});
 
 /* ---------- start ---------- */
 $('scope').textContent = `Test area only: ${FACTS.area}, ${FACTS.width_m}\u00a0m across. Shade is estimated from building and tree heights, and not yet checked on the street.`;
 $('credits').innerHTML = `Data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ${FACTS.osm_buildings ? '' : 'Google Open Buildings 2.5D, '}Meta/WRI canopy height`;
 now = Math.max(0, slides.findIndex(s => `#${s.name}` === location.hash));
-$('stage').append(scene(now));
-$('cards').append(...[1, 2, 3].map(d => makeCard(at(now + d))));
-fitCards(); words(false);
+cards.forEach(c => c.classList.add('jump'));
+layout(); mark(); write(); deal(1); stop();
+if (photos[now]) photos[now].sharpen();
 
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
@@ -407,8 +558,8 @@ addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1);
 });
-// fetch the sharp photos for the other slides once the page itself is ready
-addEventListener('load', () => slides.forEach(s => { if (s.photo) new Image().src = photoSrc(s, false); }));
+// fetch the sharp photos for the other times once the page itself is ready
+addEventListener('load', () => photos.forEach(p => p && p.sharpen()));
 let down = null;
 addEventListener('touchstart', e => { down = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
 addEventListener('touchend', e => {
@@ -417,14 +568,7 @@ addEventListener('touchend', e => {
   down = null;
   if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
 }, { passive: true });
-let last = '';
-addEventListener('resize', () => {
-  const size = `${innerWidth} ${innerHeight}`;
-  if (size === last) return;
-  last = size;
-  document.querySelectorAll('.scene svg').forEach(s => s.setAttribute('viewBox', frame()));
-  fitCards(); words(false);
-});
+addEventListener('resize', () => { layout(); paint(P); });
 </script>
 </body>
 </html>

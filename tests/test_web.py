@@ -64,3 +64,11 @@ def test_unusable_photo_requests_are_refused(client, photos):
     (photos / "noon.jpg").write_bytes(b"not a picture")
     for url in ("/photo/noon?w=640", "/photo/morning?w=640", "/photo/noon?w=99999", "/photo/other?w=640"):
         assert client.get(url).status_code == 404
+
+
+def test_moving_sun_agrees_with_each_slide(client):
+    f = facts(client)
+    assert len(f["sun"]) == 96  # every 15 minutes
+    for s in f["slides"]:
+        h, m = map(int, s["time"].split(":"))
+        assert f["sun"][(h * 60 + m) // 15] == pytest.approx([s["elevation"], s["azimuth"]], abs=0.11)
