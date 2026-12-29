@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Noonless: shade-first walking routes</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; color: #222; }
+  #map { position: absolute; inset: 0 340px 0 0; }
+  #panel { position: absolute; top: 0; right: 0; bottom: 0; width: 340px; overflow-y: auto;
+           box-sizing: border-box; padding: 14px 16px; background: #fafafa; border-left: 1px solid #ddd; }
+  h1 { font-size: 18px; margin: 0 0 2px; }
+  .muted { color: #666; font-size: 12px; }
+  label { display: block; margin: 10px 0 3px; font-weight: 600; }
+  input[type=date], input[type=time] { font: inherit; padding: 3px 4px; width: 100%; box-sizing: border-box; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 8px; }
+  .row > div { flex: 1; }
+  button { font: inherit; padding: 5px 10px; margin-top: 10px; cursor: pointer; }
+  #status { margin: 10px 0; padding: 8px; border-radius: 4px; background: #eef3f8; }
+  #status.err { background: #fde8e8; color: #8a1c1c; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { text-align: right; padding: 4px 3px; border-bottom: 1px solid #e3e3e3; }
+  th:first-child, td:first-child { text-align: left; }
+  .swatch { display: inline-block; width: 18px; height: 4px; vertical-align: middle; margin-right: 4px; }
+  .legend { height: 8px; border-radius: 2px; margin-top: 4px;
+            background: linear-gradient(to right, #313695, #abd9e9, #ffffbf, #fdae61, #a50026); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <h1>Noonless</h1>
+  <div class="muted" id="area">Loading…</div>
+
+  <div id="status">Click the map to set a <b>start</b>, then click again to set an <b>end</b>.</div>
+
+  <div class="row">
+    <div><label for="date">Date</label><input type="date" id="date" value="2026-03-21"></div>
+    <div><label for="time">Time</label><input type="time" id="time" value="16:00" step="900"></div>
+  </div>
+  <label for="a">Sun avoidance a = <span id="aval"></span></label>
+  <input type="range" id="a" min="0" max="10" step="0.5">
+  <div class="muted">0 = shortest only. 2 = a sunny metre counts as 3 metres.</div>
+
+  <label><input type="checkbox" id="showShade" checked> Colour streets by sun</label>
+  <div class="legend"></div>
+  <div class="muted" style="display:flex;justify-content:space-between"><span>shade</span><span>sun</span></div>
+
+  <button id="clear">Clear points</button>
+
+  <div id="sun" class="muted" style="margin-top:12px"></div>
+  <div id="results"></div>
+  <p class="muted" id="sources"></p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const map = L.map('map');
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 20, maxNativeZoom: 19,
+  attribution: '&copy; OpenStreetMap contributors | Buildings: Google Open Buildings 2.5D | Trees: Meta/WRI canopy height'
+}).addTo(map);
+
+let start = null, end = null, streetLayer = null, routeLayers = [];
+const shareColour = s => s < 0.2 ? '#313695' : s < 0.4 ? '#74add1' : s < 0.6 ? '#fee090' : s < 0.8 ? '#f46d43' : '#a50026';
+
+function setStatus(msg, err = false) { $('status').innerHTML = msg; $('status').className = err ? 'err' : ''; }
+function query() { return `date=${$('date').value}&time=${$('time').value}`; }
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+async function loadStreets() {
+  if (streetLayer) { map.removeLayer(streetLayer); streetLayer = null; }
+  if (!$('showShade').checked) return;
+  setStatus('Computing shade for this time (first time can take a few seconds)…');
+  try {
+    const g = await getJSON(`/api/streets?${query()}`);
+    streetLayer = L.geoJSON(g, { style: f => ({ color: shareColour(f.properties.sun_share), weight: 4, opacity: 0.8 }) })
+      .bindTooltip(l => `sun share ${l.feature.properties.sun_share}`).addTo(map);
+    routeLayers.forEach(l => l.bringToFront());
+    showSun(g.sun, g.time_used);
+    setStatus(start && end ? 'Routes shown.' : (start ? 'Now click the <b>end</b> point.' : 'Click the map to set a <b>start</b>.'));
+  } catch (e) { setStatus(e.message, true); }
+}
+
+function showSun(s, t) {
+  $('sun').innerHTML = s.night
+    ? `<b>${t}: sun below the horizon (night)</b>. No sun penalty, so both routes are the shortest.`
+    : `${t}: sun ${s.elevation}&deg; above the horizon, from ${s.azimuth}&deg; (compass).`;
+}
+
+async function route() {
+  routeLayers.forEach(l => map.removeLayer(l)); routeLayers = [];
+  $('results').innerHTML = '';
+  if (!(start && end)) return;
+  setStatus('Finding routes…');
+  const s = start.getLatLng(), e = end.getLatLng();
+  try {
+    const r = await getJSON(`/api/route?${query()}&a=${$('a').value}&slat=${s.lat}&slon=${s.lng}&elat=${e.lat}&elon=${e.lng}`);
+    routeLayers.push(L.polyline(r.shortest.line, { color: '#555', weight: 6, dashArray: '8 8' }).addTo(map));
+    routeLayers.push(L.polyline(r.shade_first.line, { color: '#1a9850', weight: 5 }).addTo(map));
+    const a = r.shortest, b = r.shade_first;
+    const d = (x, y, unit = '') => { const v = (y - x); return (v > 0 ? '+' : '') + v.toFixed(unit === '%' ? 1 : 0) + unit; };
+    $('results').innerHTML = `
+      <table>
+        <tr><th></th><th><span class="swatch" style="background:#555"></span>Shortest</th>
+            <th><span class="swatch" style="background:#1a9850"></span>Shade-first</th><th>Change</th></tr>
+        <tr><td>Length (m)</td><td>${a.length_m.toFixed(0)}</td><td>${b.length_m.toFixed(0)}</td><td>${d(a.length_m, b.length_m)}</td></tr>
+        <tr><td>Metres in sun</td><td>${a.sun_m.toFixed(0)}</td><td>${b.sun_m.toFixed(0)}</td><td>${d(a.sun_m, b.sun_m)}</td></tr>
+        <tr><td>In shade</td><td>${a.shade_pct.toFixed(1)}%</td><td>${b.shade_pct.toFixed(1)}%</td><td>${d(a.shade_pct, b.shade_pct, '%')}</td></tr>
+        <tr><td>Walk (min)</td><td>${a.walk_min.toFixed(1)}</td><td>${b.walk_min.toFixed(1)}</td><td>${(b.walk_min - a.walk_min).toFixed(1)}</td></tr>
+      </table>
+      <p class="muted">Time used: ${r.time_used} (rounded to 15 min). a = ${r.a}.
+      Points snapped to streets ${r.snap_m.start} m and ${r.snap_m.end} m away.</p>
+      ${r.warning ? `<p style="color:#8a1c1c">${r.warning}</p>` : ''}`;
+    showSun(r.sun, r.time_used);
+    setStatus(a.length_m === b.length_m && a.sun_m === b.sun_m
+      ? 'Routes shown. Both are the same: no shadier option is worth the detour at this a.'
+      : 'Routes shown. Dashed grey = shortest, green = shade-first.');
+  } catch (err) { setStatus(err.message, true); }
+}
+
+map.on('click', ev => {
+  if (!start || (start && end)) {
+    if (start) map.removeLayer(start); if (end) map.removeLayer(end); end = null;
+    start = L.marker(ev.latlng, { title: 'start' }).addTo(map).bindTooltip('Start', { permanent: true });
+    route(); setStatus('Now click the <b>end</b> point.');
+  } else {
+    end = L.marker(ev.latlng, { title: 'end' }).addTo(map).bindTooltip('End', { permanent: true });
+    route();
+  }
+});
+
+$('clear').onclick = () => { if (start) map.removeLayer(start); if (end) map.removeLayer(end); start = end = null; route();
+  setStatus('Click the map to set a <b>start</b>.'); };
+$('a').oninput = () => { $('aval').textContent = $('a').value; };
+$('a').onchange = route;
+$('date').onchange = $('time').onchange = async () => { await loadStreets(); route(); };
+$('showShade').onchange = loadStreets;
+
+(async () => {
+  const info = await getJSON('/api/info');
+  $('area').textContent = `${info.name} · ${info.crs} · ${info.timezone}`;
+  $('a').value = info.default_a; $('aval').textContent = info.default_a;
+  $('sources').innerHTML = `Buildings: ${info.buildings}.<br>Trees: ${info.trees}.<br>Streets: OpenStreetMap.`;
+  map.fitBounds(info.bounds);
+  L.rectangle(info.bounds, { color: '#333', weight: 1, fill: false, dashArray: '4 4' }).addTo(map);
+  loadStreets();
+})();
+</script>
+</body>
+</html>
