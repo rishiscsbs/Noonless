@@ -1,0 +1,39 @@
+# Noonless settings. Change the area here; everything else follows from it.
+
+area:
+  name: "T. Nagar, Chennai (test patch)"
+  center_lat: 13.0418
+  center_lon: 80.2341
+  # Half the width of the square study area, in metres.
+  # 250 -> a 500 m patch, 500 -> 1 km, 1000 -> 2 km.
+  radius_m: 250
+
+# Metric coordinate system. "auto" picks the UTM zone from the centre point.
+crs: auto
+# Time zone for dates and times you type. "auto" finds it from the centre point.
+timezone: auto
+
+heights:
+  grid_m: 1.0          # raster cell size in metres
+  margin_m: 150        # extra border so shadows from just outside the area are counted
+  buildings_year: 2023 # Google Open Buildings 2.5D Temporal: 2016 to 2023
+
+shade:
+  sample_spacing_m: 2  # sample each street every 2 m
+  observer_height_m: 0 # height of the point being checked (0 = ground)
+
+routing:
+  walk_speed_m_s: 1.33 # about 4.8 km/h
+  default_a: 2.0
+
+experiments:
+  trips: 100
+  seed: 42
+  a_values: [0.5, 1, 2, 5, 10]
+  times: ["09:00", "12:00", "16:00"]
+  dates: ["2026-03-21", "2026-06-21", "2026-09-21", "2026-12-21"]
+  min_trip_m: 300
+
+paths:
+  data: data
+  outputs: outputs

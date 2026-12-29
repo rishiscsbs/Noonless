@@ -9,10 +9,11 @@ A walking router that balances distance against sun exposure.
 ## 0. Rules for Claude Code (read first)
 
 - The owner is new to geospatial work and knows basic Python.
-- Build **one stage at a time**, and only the stage the owner asks for.
-- Before coding a stage, explain the concept in simple English. Do not skip details.
-- After each stage, show how to run and check it, then stop and wait.
-- Ask before you commit, push, delete or add a new dependency.
+- Goal: a full working experimental model, end to end. Build all stages in order without waiting between them.
+- Test each stage before starting the next. After each stage, explain what it does in 3 simple lines.
+- Commit after each working stage. Ask the owner once before pushing. Ask before deleting anything.
+- If a data source needs an account or fails, say so and use a clearly labelled fallback.
+- At the end, show how to run it and what is still weak.
 - Never invent data. If a download fails, say so and explain the options.
 - Keep secrets and large data files out of Git.
 
@@ -22,9 +23,9 @@ A walking router that balances distance against sun exposure.
 | --- | --- |
 | OS / shell | Windows, PowerShell |
 | Language | Python 3, in a `.venv` virtual environment |
-| Study area | About 2 sq km in Chennai. Neighbourhood: **TO BE CHOSEN** (ask the owner) |
-| Time zone | `Asia/Kolkata` |
-| Metric coordinate system | EPSG:32644 (UTM zone 44N) |
+| Study area | Any place. `config.yaml` takes a centre point and a radius. Test patch: T. Nagar, Chennai, 500 m wide, then 1 km and 2 km |
+| Time zone | Found from the centre point (`timezone: auto`), or set in `config.yaml` |
+| Metric coordinate system | The UTM zone of the centre point, picked automatically (`crs: auto`). Chennai = EPSG:32644 |
 | Repo | https://github.com/rishiscsbs/Noonless |
 
 ## 2. Requirements
@@ -64,21 +65,22 @@ Phone app, live navigation, slopes and terrain, cloud forecasting, the whole cit
 
 | # | Stage | What it does | Done when |
 | --- | --- | --- | --- |
-| 1 | Streets | Download the walk network and save it | Street map of the area is plotted |
-| 2 | Heights | Load building and tree heights, clip to the area, convert to EPSG:32644 on a 1 m grid | Both layers line up with the streets |
-| 3 | Sun | Get elevation and azimuth with pvlib | Table of sun angles for one day |
-| 4 | Shadows | Step from each cell toward the sun; the cell is shaded if something tall enough blocks the ray | Shadow maps for 9 am, noon, 4 pm |
-| 5 | Scores | Sample each street every 2 m; sun share = sunny points / all points | Every street has a score |
-| 6 | Routing | Dijkstra with the cost below | Shortest and shade-first routes differ sensibly |
-| 7 | Web map | Folium map with time and `a` choices. Precompute shade for set hours. A click-to-route page may need a small local server: propose it first | A new user can get both routes |
-| 8 | Validation | Compare predictions with photos | 60 checks and an accuracy figure |
+| 1 | Setup | `.venv`, folders, `config.yaml`, `.gitignore`, `requirements.txt` | Config loads for any centre point |
+| 2 | Streets | Download the walk network and save it | Street map of the area is plotted |
+| 3 | Heights | Load building and tree heights, clip to the area, convert to the area's UTM zone on a 1 m grid | Both layers line up with the streets |
+| 4 | Sun | Get elevation and azimuth with pvlib | Table of sun angles for one day |
+| 5 | Shadows | Step from each cell toward the sun; the cell is shaded if something tall enough blocks the ray | Shadow maps for 9 am, noon, 4 pm |
+| 6 | Scores | Sample each street every 2 m; sun share = sunny points / all points | Every street has a score |
+| 7 | Routing | Dijkstra with the cost below | Shortest and shade-first routes differ sensibly |
+| 8 | Web map | Small local server: click start and end, choose date, time and `a` | A new user can get both routes |
 | 9 | Experiments | 100 random trips, several `a`, 9 am / noon / 4 pm, 21 Mar / Jun / Sep / Dec | Trade-off curves |
-| 10 | Report | Results and limits | Report and demo ready |
+| 10 | Validation | Compare predictions with photos | 60 checks and an accuracy figure |
+| 11 | Report | Results and limits | Report and demo ready |
 
 ## 6. Formulas
 
 - Shadow length on flat ground: `height / tan(elevation)`
-- Shadow direction: `azimuth + 180°`
+- Shadow direction: `azimuth + 180Â°`
 - Edge cost: `length * (1 + a * sun_share)`, where `sun_share` is 0 to 1 and `a >= 0`
 
 Cells under tree canopy count as shaded. Building footprints are not walkable ground.
@@ -89,7 +91,7 @@ Cells under tree canopy count as shaded. Building footprints are not walkable gr
 - Photograph each at 3 times on clear days. Record spot, date, time, and "sun" or "shade".
 - Report percent matching, compared with a simple "all sunny" guess.
 - For each miss, note the likely cause: building, tree, or other.
-- Extra test: change building heights by ±30% and see if the best route changes.
+- Extra test: change building heights by Â±30% and see if the best route changes.
 
 ## 8. Known limits
 
@@ -117,5 +119,6 @@ config.yaml study area and settings
 ## Progress
 
 - [x] GitHub connected
-- [ ] Python setup
-- [ ] Stages 1 to 10
+- [x] Stage 1: Python setup
+- [ ] Stages 2 to 9
+- [ ] Stages 10 to 11 (validation with photos, report)

@@ -1,0 +1,17 @@
+# Direct dependencies (tested with Python 3.13 on Windows)
+osmnx==2.2.0          # street networks from OpenStreetMap
+networkx==3.7         # graphs and Dijkstra
+geopandas==1.2.1      # tables of shapes
+shapely==2.2.0        # points and lines
+pyproj==3.8.0         # coordinate systems
+rasterio==1.5.2       # height grids (GeoTIFF)
+numpy==2.6.0
+pandas==3.1.2
+scipy==1.18.1         # nearest street node
+pvlib==0.16.2         # sun position
+timezonefinder==9.2.0 # time zone from a point
+PyYAML==6.0.5         # config.yaml
+matplotlib==3.11.2    # images and graphs
+folium==1.0.0         # static web maps
+Flask==3.1.3          # small local server for the click-to-route map
+pytest==9.2.0         # unit tests
