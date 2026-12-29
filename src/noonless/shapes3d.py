@@ -89,6 +89,15 @@ def corners(area: Area) -> list[list[float]]:
     return [list(t.transform(x, y)) for x, y in ((minx, maxy), (maxx, maxy), (maxx, miny), (minx, miny))]
 
 
+def open_ground_shade_pct(area: Area, date: str, time: str) -> float:
+    """How much of the study square's ground, roofs left out, is shaded (0 to 100)."""
+    shaded, _, _ = shadows.shade_map(area, date, time)
+    layers = heights.load(area)
+    w = _window(area, layers)
+    ground = layers.building[w] <= 0
+    return 100.0 * float(shaded[w][ground].mean()) if ground.any() else 0.0
+
+
 def shade_png(area: Area, date: str, time: str) -> bytes:
     """Shaded open ground as a PNG, north up. Roofs are left clear: the model is about the ground.
 

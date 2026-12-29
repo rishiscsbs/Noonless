@@ -14,7 +14,7 @@ py -3.13 -m venv .venv                         # once
 .\.venv\Scripts\Activate.ps1                     # then "python" means the venv's Python
 
 python -m noonless all                 # stages 2-6 for the area in config.yaml
-python -m noonless web                 # open http://127.0.0.1:5000, click start and end
+python -m noonless web                 # open http://127.0.0.1:5000 (landing page) or /map, click start and end
 python -m noonless experiments         # stage 9: trade-off curves (add --quick for a fast check)
 python -m pytest                       # unit tests
 ```

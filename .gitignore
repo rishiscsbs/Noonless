@@ -15,3 +15,7 @@ cache/
 .env
 *.key
 credentials*.json
+
+# Your own landing page photos (they can contain location data)
+src/noonless/static/photos/*
+!src/noonless/static/photos/README.txt

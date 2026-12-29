@@ -9,18 +9,55 @@ Times are rounded to the nearest 15 minutes so the cache stays small.
 from __future__ import annotations
 
 import gzip
+import io
+import json
 import re
 import threading
 from functools import lru_cache
 from pathlib import Path
 
 import pandas as pd
-from flask import Flask, Response, jsonify, request, send_file
+from flask import Flask, Response, abort, jsonify, request, send_file
+from PIL import Image, ImageOps
 
 from . import heights, routing, scores, shapes3d, sun
 from .config import Area
 
 STATIC = Path(__file__).parent / "static"
+PHOTOS = STATIC / "photos"
+LANDING_DATE = "2026-03-21"  # the date the map opens with
+LANDING_TIMES = (("morning", "Morning", "08:00", "8 am"), ("noon", "Noon", "12:00", "12 pm"),
+                 ("afternoon", "Afternoon", "16:00", "4 pm"), ("night", "Night", "21:00", "9 pm"))
+
+
+PHOTO_WIDTHS = (640, 1280, 1920, 2560)  # 640 for the cards, the others for the full screen
+
+
+def photo_file(name: str) -> Path | None:
+    for ext in ("jpg", "jpeg", "png", "webp"):
+        f = PHOTOS / f"{name}.{ext}"
+        if f.is_file():
+            return f
+    return None
+
+
+def photo_url(name: str) -> str | None:
+    """Address of the owner's photo for one time of day, or None to use the drawn scene."""
+    f = photo_file(name)
+    return f"/photo/{name}?v={f.stat().st_mtime_ns}" if f else None  # v: a replaced photo shows at once
+
+
+@lru_cache(maxsize=len(LANDING_TIMES) * len(PHOTO_WIDTHS))
+def small_photo(path: str, _version: int, width: int) -> bytes:
+    """The photo turned upright and made small enough for the screen. Hidden data such as location is dropped."""
+    with Image.open(path) as img:
+        img.draft("RGB", (width, width))  # JPEG only: skip detail that would be thrown away
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        if img.width > width:
+            img = img.resize((width, round(img.height * width / img.width)), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        Image.frombytes("RGB", img.size, img.tobytes()).save(out, "JPEG", quality=80, progressive=True)
+        return out.getvalue()
 
 
 def round_time(t: str, minutes: int = 15) -> str:
@@ -56,8 +93,40 @@ def create_app(area: Area) -> Flask:
     def bad(e):
         return jsonify(error=str(e)), 400
 
+    @lru_cache(maxsize=1)
+    def landing_facts():
+        """Every figure on the landing page comes from the model, for whatever area is set."""
+        slides = []
+        for name, title, time, clock in LANDING_TIMES:
+            elev, azi = sun.at(area, LANDING_DATE, time)
+            slides.append({"name": name, "title": title, "time": time, "clock": clock, "night": elev <= 0,
+                           "elevation": round(elev, 1), "azimuth": round(azi, 1),
+                           "shade_pct": round(shapes3d.open_ground_shade_pct(area, LANDING_DATE, time))})
+        return {"area": area.name, "width_m": round(2 * area.radius_m), "date": LANDING_DATE, "slides": slides,
+                "osm_buildings": bool(sources["buildings"]["fallback"])}
+
     @app.get("/")
-    def index():
+    def landing():
+        with lock:
+            facts = landing_facts()
+        facts = {**facts, "slides": [{**s, "photo": photo_url(s["name"])} for s in facts["slides"]]}
+        page = (STATIC / "landing.html").read_text(encoding="utf-8")
+        return Response(page.replace("/*FACTS*/null", json.dumps(facts).replace("<", "\\u003c")), mimetype="text/html")
+
+    @app.get("/photo/<name>")
+    def photo(name):
+        width = request.args.get("w", 1920, type=int)
+        f = photo_file(name) if name in {t[0] for t in LANDING_TIMES} else None
+        if f is None or width not in PHOTO_WIDTHS:
+            abort(404)
+        try:
+            data = small_photo(str(f), f.stat().st_mtime_ns, width)
+        except (OSError, ValueError, Image.DecompressionBombError):  # not a picture we can read: the page draws the scene
+            abort(404)
+        return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+    @app.get("/map")
+    def map_page():
         return send_file(STATIC / "index.html")
 
     @app.get("/api/info")
@@ -134,6 +203,8 @@ def create_app(area: Area) -> Flask:
         return jsonify(out)
 
     def warm_up():
+        with lock:
+            landing_facts()
         with shape_lock:
             shape_bytes()
 

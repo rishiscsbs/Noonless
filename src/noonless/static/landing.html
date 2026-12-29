@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Noonless: compare the shortest walk with a shadier one</title>
+<meta name="description" content="Noonless compares the shortest walk with a shadier one, by date and time, in one small test area.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4ecdd">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23f4ecdd' d='M0 0h32v32H0z'/%3E%3Cpath fill='%2317563f' d='M8 6v20h20z'/%3E%3C/svg%3E">
+<link rel="preload" href="/static/fonts/AnekLatin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  /* Anek Latin by Ek Type, SIL Open Font License (fonts/OFL.txt) */
+  @font-face {
+    font-family: "Anek Latin"; src: url("/static/fonts/AnekLatin.woff2") format("woff2");
+    font-weight: 400 700; font-stretch: 75% 125%; font-display: swap;
+  }
+  :root {
+    --cream: #fffaf0; --ink: #17261f; --ink-2: #3b4a41; --sun: #e8811a;
+    --fg: var(--ink); --bg: var(--cream);  /* swapped on dark scenes */
+    --lift: 0 1px 2px rgb(40 32 16 / .2), 0 8px 24px rgb(40 32 16 / .2);
+    --ease: cubic-bezier(.22, 1, .36, 1);
+    --edge: 56px; --card-w: clamp(152px, 13.5vw, 208px);
+  }
+  * { box-sizing: border-box; }
+  html { height: 100%; }
+  body {
+    margin: 0; min-height: 100dvh; display: grid; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr) auto; column-gap: 40px;
+    font: 400 18px/28px "Anek Latin", "Trebuchet MS", sans-serif; color: var(--fg); background: #e9dfc9;
+    font-variant-numeric: tabular-nums; overflow-x: hidden; touch-action: pan-y;
+  }
+  body.dark { --fg: var(--cream); --bg: var(--ink); }
+  h1, h2, h3, p { margin: 0; font-weight: 400; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  /* Scenes: every one is laid out for the full window, so a card is a small view of the real thing */
+  #stage { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
+  .scene { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; height: 100lvh; transform-origin: 0 0; }
+  .scene svg, .scene img { display: block; width: 100%; height: 100%; }
+  .scene img { object-fit: cover; }
+  #stage .photo::after {  /* keeps the title readable on any photo */
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, rgb(12 22 18 / .78), rgb(12 22 18 / .5) 50%, rgb(12 22 18 / .3));
+  }
+
+  header, #words, #cards, #controls, footer { position: relative; z-index: 1; }
+  header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; padding: 20px var(--edge); }
+  .logo { font-size: 24px; line-height: 32px; font-weight: 600; font-stretch: 125%; text-decoration: none; }
+  header nav a { display: block; padding: 8px 0; font-size: 18px; font-weight: 500; text-underline-offset: 4px; }
+
+  #words { align-self: center; padding: 16px 0 24px var(--edge); transition: color .2s var(--ease); }
+  #when { font-size: 22px; line-height: 28px; font-weight: 500; }
+  #title {
+    margin-left: -.03em; overflow: hidden; font-size: min(12.4vw, 25vh, 196px); line-height: 1.16; font-weight: 600; font-stretch: 75%; letter-spacing: -.02em;
+    margin-block: -.08em 0;  /* room for the tail of the g */
+  }
+  #title span { display: block; }
+  #fact { font-size: 24px; line-height: 32px; font-weight: 500; }
+  #what { max-width: 440px; margin-top: 8px; }
+  .go {
+    display: inline-block; margin-top: 24px; padding: 0 24px; border-radius: 10px; background: var(--fg); color: var(--bg);
+    font-size: 18px; line-height: 52px; font-weight: 600; text-decoration: none; transition: transform .15s var(--ease);
+  }
+  .go:active, #controls button:active { transform: scale(.98); }
+
+  /* Cards */
+  #cards { align-self: end; display: flex; gap: 16px; padding-right: var(--edge); margin: 0; list-style: none; padding-left: 0; }
+  .card { width: var(--card-w); }
+  .card a { display: block; border-radius: 14px; background: var(--cream); color: var(--ink); text-decoration: none; box-shadow: var(--lift); }
+  .view { position: relative; overflow: hidden; height: calc(var(--card-w) * 1.05); border-radius: 14px; }
+  .label { padding: 8px 14px 12px; }
+  .label h3 { font-size: 28px; line-height: 32px; font-weight: 600; font-stretch: 75%; }
+  .label p { font-size: 15px; line-height: 20px; color: var(--ink-2); }
+  .card a:hover h3 { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+
+  /* Arrows, progress and slide number */
+  #controls { grid-column: 2; display: flex; align-items: center; gap: 12px; padding: 20px var(--edge) 20px 0; }
+  #controls button {
+    display: grid; place-items: center; width: 48px; height: 48px; padding: 0; flex: none; border: 0; border-radius: 10px;
+    color: var(--ink); background: var(--cream); box-shadow: var(--lift); cursor: pointer; transition: transform .15s var(--ease);
+  }
+  #controls svg { display: block; }
+  #ground { position: relative; flex: 1; height: 64px; margin: 0 16px 0 12px; }
+  #ground::before { content: ""; position: absolute; left: 0; right: 0; top: 44px; height: 3px; background: var(--fg); opacity: .45; }
+  #done { position: absolute; left: 0; right: 0; top: 44px; height: 3px; background: var(--fg); transform-origin: 0 0; }
+  #sunRun { position: absolute; left: 0; width: 0; top: 45px; }
+  #sunRise { position: absolute; left: 0; top: 0; }
+  #sunDot { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--sun); border: 2px solid var(--fg); }
+  .dark #sunDot.down { background: #7d8a84; }
+  #done, #sunRun, #sunRise { transition: transform .8s var(--ease); }
+  #count { font-size: 44px; line-height: 48px; font-weight: 600; font-stretch: 75%; }
+
+  footer { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 4px 32px; padding: 8px var(--edge); font-size: 14px; line-height: 20px; color: var(--ink); background: var(--cream); text-wrap: balance; }
+
+  @keyframes arrive { from { opacity: 0; transform: translateY(12px); } }
+  #words, #cards, #controls { animation: arrive .5s var(--ease) backwards; }
+  #cards { animation-delay: .06s; }
+  #controls { animation-delay: .12s; }
+
+  @media (max-width: 1100px) { :root { --edge: 32px; } body { column-gap: 24px; } footer { flex-direction: column; } }
+
+  /* Phone */
+  @media (max-width: 560px), (max-width: 900px) and (orientation: portrait) {
+    :root { --edge: 20px; --card-w: calc((100vw - 60px) / 3); }
+    body { grid-template: auto auto minmax(0, 1fr) auto auto / minmax(0, 1fr); column-gap: 0; font-size: 17px; line-height: 24px; }
+    header { padding: 12px var(--edge); }
+    .logo { font-size: 20px; }
+    #words { align-self: start; padding: 32px var(--edge) 20px; }
+    #when { font-size: 18px; line-height: 24px; }
+    #title { font-size: min(23vw, 150px); }
+    #fact { font-size: 20px; line-height: 24px; max-width: 280px; }
+    #what { max-width: 280px; }
+    .go { margin-top: 16px; line-height: 48px; }
+    #cards { gap: 10px; padding: 0 var(--edge); }
+    .card a, .view { border-radius: 12px; }
+    .view { height: min(calc(var(--card-w) * 1.05), 16vh); }
+    .label { padding: 4px 10px 8px; }
+    .label h3 { font-size: 22px; line-height: 28px; }
+    .label p { font-size: 14px; line-height: 16px; }
+    #controls { grid-column: 1; padding: 8px var(--edge); }
+    #count { font-size: 36px; }
+    footer { font-size: 12px; line-height: 16px; }
+  }
+  /* Small phone: everything, arrows included, on one screen */
+  @media (max-width: 560px) and (max-height: 780px) and (orientation: portrait) {
+    body { font-size: 15px; line-height: 20px; }
+    header { padding-block: 4px; }
+    #words { padding: 20px var(--edge) 12px; }
+    #when { font-size: 16px; line-height: 20px; }
+    #title { font-size: min(19vw, 11vh); }
+    #fact { font-size: 17px; line-height: 20px; }
+    #what { margin-top: 4px; }
+    .go { margin-top: 12px; line-height: 44px; }
+    .view { height: 10.5vh; }
+    .label { padding-block: 4px; }
+    .label h3 { font-size: 20px; line-height: 24px; }
+    #controls { padding-block: 4px; }
+    #controls button { width: 44px; height: 44px; }
+    #ground { height: 56px; }
+    footer { padding-block: 4px; text-wrap: wrap; }
+  }
+  @media (max-width: 560px) and (max-height: 600px) and (orientation: portrait) {
+    #words { padding: 12px var(--edge) 8px; }
+    #title { font-size: 48px; }
+    .go { margin-top: 8px; }
+    .view { height: 32px; }
+    .label p { font-size: 13px; }
+    #ground { height: 48px; }
+    #ground::before, #done { top: 36px; }
+    #sunRun { top: 37px; }
+  }
+  /* Phone on its side */
+  @media (max-height: 520px) and (orientation: landscape) {
+    :root { --card-w: 116px; }
+    header { padding-block: 0; }
+    header nav a { padding: 4px 0; }
+    #words { padding-block: 0 4px; }
+    #title { font-size: 76px; }
+    #when, #fact { font-size: 17px; line-height: 22px; }
+    #what { max-width: 340px; font-size: 15px; line-height: 20px; margin-top: 4px; }
+    .go { margin-top: 8px; line-height: 44px; }
+    .view { height: 92px; }
+    .label { padding: 4px 10px 6px; }
+    .label h3 { font-size: 22px; line-height: 26px; }
+    .label p { font-size: 14px; line-height: 16px; }
+    #cards { gap: 12px; }
+    #controls { padding-block: 0; }
+    footer { font-size: 12px; line-height: 16px; padding-block: 4px; }
+  }
+  @media (max-height: 520px) and (max-width: 760px) and (orientation: landscape) {
+    :root { --card-w: 100px; --edge: 20px; }
+    body { column-gap: 16px; }
+    #title { font-size: 56px; }
+    .view { height: 76px; }
+    .label { padding-inline: 8px; }
+    .label p { font-size: 13px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="stage" aria-hidden="true"></div>
+
+<header>
+  <a class="logo" href="/">Noonless</a>
+  <nav><a href="/map">Open the map</a></nav>
+</header>
+
+<main id="words">
+  <h1 class="sr">Noonless: compare the shortest walk with a shadier one</h1>
+  <div aria-live="polite">
+    <p id="when"></p>
+    <h2 id="title"></h2>
+    <p id="fact"></p>
+  </div>
+  <p id="what">Noonless compares the shortest walk with a shadier one, and counts the metres in sun on each.</p>
+  <a class="go" id="go" href="/map">Find my shade</a>
+</main>
+
+<ul id="cards" aria-label="Other times of day. Each opens the map at that time"></ul>
+
+<div id="controls" role="group" aria-label="Change the time of day">
+  <button id="prev" aria-label="Previous time"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+  <button id="next" aria-label="Next time"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button>
+  <!-- The line is the ground. The sun stands above it at its real height, and below it at night. -->
+  <div id="ground" aria-hidden="true"><div id="done"></div><div id="sunRun"><div id="sunRise"><div id="sunDot"></div></div></div></div>
+  <span id="count" aria-hidden="true"></span>
+</div>
+
+<footer><span id="scope"></span><span id="credits"></span></footer>
+
+<script>
+const FACTS = /*FACTS*/null;
+const $ = id => document.getElementById(id);
+const slides = FACTS.slides, N = slides.length;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const EASE = 'cubic-bezier(.22, 1, .36, 1)', GROW = 800;
+
+/* ---------- the drawn street ----------
+   One street corner, seen looking north, so east is on the right. 38 units = 1 m.
+   Shadows of the trees and people use the real sun for each slide: a point h metres up lands
+   h / tan(elevation) metres away, opposite the sun. North-south distances are drawn at 35%. */
+const M = 38, DEEP = 0.35;
+const LOOK = {
+  morning:   { sky: ['#f3cfa6', '#f8ead0'], wall: '#fbf0dc', a: '#e7b48e', b: '#cfd6bd', c: '#f0dcb6', trim: '#17563f', roof: '#b9593a', glass: '#4b635a', walk: '#e6d5b6', road: '#cdb994', leaf: ['#5d8a5c', '#7ba36f'], dim: '#7a5b3d' },
+  noon:      { sky: ['#bcdcdc', '#eef2e2'], wall: '#fffdf6', a: '#f0c4a0', b: '#dbe3c9', c: '#fbeccb', trim: '#17563f', roof: '#c9653f', glass: '#4f6c64', walk: '#f3e8cf', road: '#ded0b0', leaf: ['#4f8553', '#76a868'], dim: '#5d5a45' },
+  afternoon: { sky: ['#ec9a52', '#f8d59c'], wall: '#fae0b2', a: '#dd9566', b: '#c9c69a', c: '#f2cd8f', trim: '#17563f', roof: '#a94a2a', glass: '#5b5a45', walk: '#e8c893', road: '#cfa871', leaf: ['#55794a', '#7d9858'], dim: '#6f3f1e' },
+  night:     { sky: ['#0b181c', '#1c3638'], wall: '#1f3636', a: '#2b4140', b: '#263d38', c: '#304642', trim: '#0f2323', roof: '#3a3330', glass: '#e9b457', walk: '#1a2d2d', road: '#13211f', leaf: ['#16302a', '#1f3f34'], dim: '#000000' }
+};
+function drawScene(s) {
+  const c = LOOK[s.name], el = s.elevation * Math.PI / 180, az = s.azimuth * Math.PI / 180;
+  const run = s.night ? 0 : 1 / Math.tan(el), ex = -Math.sin(az) * run, ny = -Math.cos(az) * run;  // metres east and north per metre of height
+  const rect = (x, y, w, h, f, o = '') => `<path fill="${f}" d="M${x} ${y}h${w}v${h}h${-w}z" ${o}/>`;
+  const dark = `fill="${c.dim}" opacity=".34"`;
+  // the shadow of a ball of leaves: a circle stretched away from the sun
+  const ballShade = (x, y, h, r) => {
+    const pts = [];
+    for (let i = 0; i < 28; i++) {
+      const t = i / 28 * 2 * Math.PI, e = Math.cos(t) * r, n = Math.sin(t) * r;
+      const along = -e * Math.sin(az) - n * Math.cos(az), k = along * (1 / Math.sin(el) - 1);
+      pts.push(`${(x + (ex * h + e - Math.sin(az) * k) * M).toFixed(1)} ${(y - (ny * h + n - Math.cos(az) * k) * M * DEEP).toFixed(1)}`);
+    }
+    return `M${pts.join('L')}z`;
+  };
+  const tree = (x, y, h, r) => {
+    const balls = [[0, h - r, r], [-r * .8, h - r * 1.45, r * .72], [r * .85, h - r * 1.35, r * .74], [r * .2, h - r * .45, r * .62]];
+    const shade = s.night ? '' : `<g ${dark}><path d="${balls.map(b => ballShade(x + b[0] * M, y, b[1], b[2])).join('')}"/></g><path fill="none" stroke="${c.dim}" stroke-width="7" opacity=".34" d="M${x} ${y - 2}L${x + ex * (h - r * 2) * M} ${y - 2 - ny * (h - r * 2) * M * DEEP}"/>`;
+    return [shade, `<path fill="${s.night ? '#101d1a' : '#6b4d33'}" d="M${x - 7} ${y}L${x - 4} ${y - (h - r) * M}h8L${x + 7} ${y}z"/>` +
+      balls.map((b, i) => `<circle cx="${x + b[0] * M}" cy="${y - b[1] * M}" r="${b[2] * M}" fill="${c.leaf[0]}"/>`).join('') +
+      balls.map(b => `<circle cx="${x + (b[0] + (s.night ? 0 : -Math.sign(ex) * b[2] * .16)) * M}" cy="${y - (b[1] + b[2] * .2) * M}" r="${b[2] * M * .72}" fill="${c.leaf[1]}"/>`).join('')];
+  };
+  // a walker, 1.7 m tall; by day under an umbrella
+  const person = (x, y, dir, shirt) => {
+    const body = f => `<g transform="scale(${dir} 1)"><circle cx="1" cy="-59" r="6" fill="${f || '#6a4630'}"/><path fill="${f || shirt}" d="M-8 -52q9 -4 17 0l2 26h-20z"/><path fill="none" stroke="${f || '#24352d'}" stroke-width="6.5" stroke-linecap="round" d="M-2 -26l-9 25M4 -26l9 24"/>` +
+      (s.night ? `<path fill="none" stroke="${f || shirt}" stroke-width="4.5" stroke-linecap="round" d="M6 -47l5 18"/>` : `<path fill="none" stroke="${f || '#24352d'}" stroke-width="2.5" d="M12 -36V-88"/><path fill="none" stroke="${f || shirt}" stroke-width="4.5" stroke-linecap="round" d="M4 -47l8 9"/><path fill="${f || '#c4500f'}" d="M-20 -72a32 24 0 0 1 64 0q-8 -5 -16 0q-8 -5 -16 0q-8 -5 -16 0q-8 -5 -16 0z"/>`) + '</g>';
+    const flat = Math.max(ny * DEEP, .24);  // people are drawn flat, so keep a little width when the sun is side on
+    return [s.night ? '' : `<g opacity=".34" transform="matrix(1 0 ${-ex} ${flat} ${x} ${y})">${body(c.dim)}</g>`, `<g transform="translate(${x} ${y})">${body('')}</g>`];
+  };
+  // roof edges stick out half a metre; on a south wall their shadow drops by tan(elevation) / cos(angle to south)
+  const eave = s.night ? 0 : Math.min(.5 * Math.tan(el) / Math.max(.05, -Math.cos(az)), 3) * M;
+  const house = (x, w, top, f, roofC) => rect(x, top, w, 640 - top, f) + (eave ? rect(x, top, w, eave, c.dim, 'opacity=".16"') : '') + rect(x - 8, top - 10, w + 16, 14, roofC);
+  const win = (x, y, w = 40, h = 56, lit = true) => rect(x - 4, y - 4, w + 8, h + 8, c.trim, 'opacity=".5"') + rect(x, y, w, h, s.night && !lit ? '#162a29' : c.glass) + rect(x + w / 2 - 1.5, y, 3, h, c.trim, 'opacity=".6"');
+  const awning = (x, y, w, f) => { let o = rect(x, y, w, 10, f); for (let i = 0; i * 24 < w; i++) o += `<path fill="${i % 2 ? c.wall : f}" d="M${x + i * 24} ${y + 10}h24l-5 30h-24z"/>`; return o; };
+  const t = [tree(884, 700, 7.6, 1.95), tree(1486, 704, 6.4, 1.7), tree(1240, 700, 4.6, 1.2)];
+  const p = [person(430, 806, 1, '#f4ecdd'), person(1140, 718, -1, '#7a9a86'), person(180, 768, 1, '#8c4a5a')];
+  const id = `sky-${s.name}`;
+  return `<svg viewBox="${frame()}" preserveAspectRatio="xMidYMax slice"><defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${c.sky[0]}"/><stop offset=".7" stop-color="${c.sky[1]}"/></linearGradient></defs>
+    <path fill="url(#${id})" d="M-800 -600h3200v1500h-3200z"/>
+    ${s.night ? [[830, 60], [905, 130], [990, 50], [1090, 110], [1190, 60], [1330, 100], [1440, 46], [1540, 120]].map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="2" fill="#cfd8cf"/>`).join('') : ''}
+    ${house(956, 210, 270, c.a, c.roof)}${win(990, 380, 40, 56)}${win(1080, 380, 40, 56, false)}${win(990, 500, 40, 56, false)}${rect(1076, 520, 52, 120, c.trim)}
+    ${rect(1188, 128, 44, 40, c.trim)}${rect(1194, 168, 6, 20, c.trim)}${rect(1220, 168, 6, 20, c.trim)}
+    ${house(1166, 226, 188, c.c, c.trim)}${[0, 1, 2].map(i => win(1192, 300 + i * 104, 44, 56, i !== 1) + win(1262, 300 + i * 104, 44, 56, i === 1) + win(1332, 300 + i * 104, 36, 56, i === 2)).join('')}
+    ${house(1392, 420, 320, c.b, c.roof)}${win(1424, 424)}${win(1520, 424, 40, 56, false)}${win(1616, 424)}${rect(1416, 540, 300, 100, c.glass, 'opacity=".8"')}${awning(1410, 520, 312, c.roof)}
+    ${rect(-800, 84, 1560, 556, c.wall)}${eave ? rect(-800, 84, 1560, eave, c.dim, 'opacity=".1"') : ''}${rect(-800, 70, 1572, 16, c.trim)}${rect(-800, 606, 1560, 34, c.trim, 'opacity=".85"')}
+    ${rect(-800, 640, 3200, 84, c.walk)}${rect(-800, 724, 3200, 8, c.dim, 'opacity=".28"')}${rect(-800, 732, 3200, 200, c.road)}
+    ${[-40, 160, 360, 560, 760, 960, 1160, 1360, 1560].map(x => rect(x, 872, 96, 6, c.wall, 'opacity=".7"')).join('')}
+    ${t.map(q => q[0]).join('')}${p.map(q => q[0]).join('')}${t.map(q => q[1]).join('')}${p.map(q => q[1]).join('')}
+  </svg>`;
+}
+// The part of the 1600 x 900 drawing that fits this window. Narrow windows keep the plain wall, where the title goes.
+function frame() {
+  const w = Math.min(1600, 900 * innerWidth / innerHeight);
+  return `${((1600 - w) * .4).toFixed(0)} 0 ${w.toFixed(0)} 900`;
+}
+// Smaller copies of a photo: 640 wide for cards, or just enough for this screen.
+function photoSize(card) {
+  if (card) return 640;
+  const need = Math.max(innerWidth, innerHeight * 1.5) * Math.min(devicePixelRatio, 2);
+  return [1280, 1920].find(w => w >= need * .85) || 2560;
+}
+const photoSrc = (s, card) => `${s.photo}&w=${photoSize(card)}`;
+function scene(i, card = false) {
+  const s = slides[i], d = document.createElement('div');
+  d.className = `scene ${s.photo ? 'photo' : ''}`;
+  if (s.photo) {
+    const img = new Image();
+    img.alt = ''; img.decoding = 'async'; img.src = photoSrc(s, card);
+    if (!card) d.style.background = `url("${photoSrc(s, true)}") center / cover`;  // the card's copy shows until the sharp one is ready
+    img.onerror = () => { s.photo = null; d.classList.remove('photo'); d.style.background = ''; d.innerHTML = drawScene(s); theme(); };  // unreadable photo: draw instead
+    d.append(img);
+  } else d.innerHTML = drawScene(s);
+  return d;
+}
+
+/* ---------- cards and slides ---------- */
+let now = 0, running = [], themeTimer = 0;
+const at = i => (i + N) % N;
+const theme = () => document.body.classList.toggle('dark', !!(slides[now].night || slides[now].photo));
+const shadeText = s => s.night ? 'Sun is down' : `${s.shade_pct}% in shade`;
+
+// A card shows the whole scene shrunk: this is the shrink that puts the interesting part in a w x h window.
+function shrink(w, h) {
+  const stage = $('stage').getBoundingClientRect(), k = Math.max(h / stage.height, w / stage.width) * 1.25;
+  const focusX = innerWidth < innerHeight ? .72 : .6, focusY = .62;
+  const x = Math.min(0, Math.max(w - stage.width * k, w / 2 - stage.width * k * focusX));
+  const y = Math.min(0, Math.max(h - stage.height * k, h / 2 - stage.height * k * focusY));
+  return { k, x, y, W: stage.width, H: stage.height };
+}
+const cardFor = new Map();
+function makeCard(i) {
+  const s = slides[i], li = document.createElement('li');
+  li.className = 'card';
+  li.innerHTML = `<a href="/map?time=${s.time}" draggable="false"><div class="view" aria-hidden="true"></div><div class="label"><h3>${s.title}</h3><p>${s.clock}</p><p>${shadeText(s)}</p></div></a>`;
+  li.querySelector('.view').append(scene(i, true));
+  cardFor.set(i, li);
+  return li;
+}
+function fitCards() {
+  cardFor.forEach(li => {
+    if (!li.isConnected) return;
+    const v = li.querySelector('.view'), z = shrink(v.clientWidth, v.clientHeight);
+    v.firstChild.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.k})`;
+  });
+}
+function words(move) {
+  const s = slides[now];
+  $('when').textContent = `${s.clock}, ${new Date(`${FACTS.date}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+  const span = document.createElement('span');
+  span.textContent = s.title;
+  $('title').replaceChildren(span);
+  $('fact').textContent = s.night ? 'The sun is down, so the shortest route is best' : `${s.shade_pct}% of open ground is in shade`;
+  $('go').href = `/map?time=${s.time}`;
+  $('count').textContent = `0${now + 1}`;
+  const w = $('ground').clientWidth, x = (now + .5) / N;
+  $('done').style.transform = `scaleX(${x})`;
+  $('sunRun').style.transform = `translateX(${x * w}px)`;
+  $('sunRise').style.transform = `translateY(${s.night ? 11 : -10 - s.elevation / 90 * 28}px)`;
+  $('sunDot').classList.toggle('down', s.night);
+  clearTimeout(themeTimer);
+  if (!move) return theme();
+  themeTimer = setTimeout(theme, GROW * .5);  // text changes colour when the new scene reaches it
+  running.push(span.animate([{ transform: 'translateY(105%)' }, { transform: 'none' }], { duration: 600, easing: EASE }));
+  for (const [i, id] of ['when', 'fact'].entries())
+    running.push($(id).animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 400, delay: 120 + i * 60, easing: EASE, fill: 'backwards' }));
+}
+function show(to) {
+  if (to === now) return;
+  running.forEach(a => a.finish()); running = [];  // a quick second press starts from a settled page
+  const view = cardFor.get(to).querySelector('.view'), r = view.getBoundingClientRect();
+  const before = new Map([...cardFor].filter(([, li]) => li.isConnected).map(([i, li]) => [i, li.getBoundingClientRect().left]));
+  const old = $('stage').lastChild, from = now, big = scene(to);
+  now = to;
+  remember();
+  $('stage').append(big);
+
+  if (still.matches) running.push(big.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 }));
+  else {
+    // start exactly where the card's picture is, then open up to the whole window
+    const z = shrink(r.width, r.height), cut = [-z.y / z.k, z.W - (r.width - z.x) / z.k, z.H - (r.height - z.y) / z.k, -z.x / z.k].map(v => `${Math.max(0, v)}px`).join(' ');
+    running.push(big.animate([
+      { transform: `translate(${r.left + z.x}px, ${r.top + z.y}px) scale(${z.k})`, clipPath: `inset(${cut} round ${14 / z.k}px)` },
+      { transform: 'none', clipPath: 'inset(0px 0px 0px 0px round 0px)' }
+    ], { duration: GROW, easing: 'cubic-bezier(.6, 0, .15, 1)' }));
+  }
+  running[0].finished.then(() => old.remove(), () => old.remove());
+
+  const list = [1, 2, 3].map(d => at(to + d));
+  if (!cardFor.has(from)) makeCard(from);
+  $('cards').replaceChildren(...list.map(i => cardFor.get(i)));
+  fitCards(); words(!still.matches);
+  if (still.matches) return;
+  for (const i of list) {
+    const li = cardFor.get(i), x = before.get(i);
+    running.push(x === undefined
+      ? li.animate([{ opacity: 0, transform: 'translateX(40px)' }, { opacity: 1, transform: 'none' }], { duration: 500, delay: 250, easing: EASE, fill: 'backwards' })
+      : li.animate([{ transform: `translateX(${x - li.getBoundingClientRect().left}px)` }, { transform: 'none' }], { duration: 700, delay: 80, easing: EASE, fill: 'backwards' }));
+  }
+}
+// Keeps the slide in the address, so the browser's back button returns to it.
+function remember() { history.replaceState(null, '', now ? `#${slides[now].name}` : location.pathname); }
+const step = d => show(at(now + d));
+
+/* ---------- start ---------- */
+$('scope').textContent = `Test area only: ${FACTS.area}, ${FACTS.width_m}\u00a0m across. Shade is estimated from building and tree heights, and not yet checked on the street.`;
+$('credits').innerHTML = `Data: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ${FACTS.osm_buildings ? '' : 'Google Open Buildings 2.5D, '}Meta/WRI canopy height`;
+now = Math.max(0, slides.findIndex(s => `#${s.name}` === location.hash));
+$('stage').append(scene(now));
+$('cards').append(...[1, 2, 3].map(d => makeCard(at(now + d))));
+fitCards(); words(false);
+
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'ArrowRight') step(1); else if (e.key === 'ArrowLeft') step(-1);
+});
+// fetch the sharp photos for the other slides once the page itself is ready
+addEventListener('load', () => slides.forEach(s => { if (s.photo) new Image().src = photoSrc(s, false); }));
+let down = null;
+addEventListener('touchstart', e => { down = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+addEventListener('touchend', e => {
+  if (!down) return;
+  const dx = e.changedTouches[0].clientX - down[0], dy = e.changedTouches[0].clientY - down[1];
+  down = null;
+  if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
+}, { passive: true });
+let last = '';
+addEventListener('resize', () => {
+  const size = `${innerWidth} ${innerHeight}`;
+  if (size === last) return;
+  last = size;
+  document.querySelectorAll('.scene svg').forEach(s => s.setAttribute('viewBox', frame()));
+  fitCards(); words(false);
+});
+</script>
+</body>
+</html>

@@ -80,6 +80,7 @@
   }
   .card { padding: 16px 20px; background: var(--card); border-radius: 16px; box-shadow: var(--lift); pointer-events: auto; }
   h1 { font-size: 26px; line-height: 28px; font-weight: 600; font-stretch: 125%; letter-spacing: -.01em; }
+  h1 a { color: inherit; text-decoration: none; }
   #area { font-size: 14px; line-height: 20px; color: var(--ink-2); }
   #answerCard { display: grid; gap: 12px; }
   #status { font-size: 18px; line-height: 24px; font-weight: 500; }
@@ -197,7 +198,7 @@
 
 <div id="cards">
   <section class="card" id="answerCard" aria-label="Routes">
-    <div id="brand"><h1>Noonless</h1><p id="area">Loading</p></div>
+    <div id="brand"><h1><a href="/">Noonless</a></h1><p id="area">Loading</p></div>
     <p id="status" role="status"></p>
     <div id="answer" aria-live="polite"></div>
   </section>
@@ -644,6 +645,10 @@ $('more').onclick = () => {
   $('more').setAttribute('aria-expanded', open);
   if (!open) $('cards').scrollTop = 0;
 };
+
+// The landing page links here with a time, like /map?time=08:00
+const asked = new URLSearchParams(location.search).get('time');
+if (/^([01]\d|2[0-3]):[0-5]\d$/.test(asked || '')) $('time').value = asked;
 
 (async () => {
   try {
