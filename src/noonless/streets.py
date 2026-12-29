@@ -35,7 +35,7 @@ def download(area: Area, refresh: bool = False) -> nx.MultiDiGraph:
         network_type="walk",
         simplify=True,
         retain_all=False,  # keep only the largest connected piece
-        truncate_by_edge=True,
+        truncate_by_edge=False,  # only streets whose both ends are inside the square
     )
     ox.save_graphml(G, path)
     return G
