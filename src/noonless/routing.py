@@ -72,6 +72,11 @@ class Router:
         nodes = nx.dijkstra_path(self.G, orig, dest, weight="cost")
         return self._describe(nodes)
 
+    def routes(self, pairs: list[tuple[int, int]], shares: pd.Series, a: float) -> list[Route]:
+        """Many trips with the same shares and a: costs are set once."""
+        self.set_costs(shares, a)
+        return [self._describe(nx.dijkstra_path(self.G, o, d, weight="cost")) for o, d in pairs]
+
     def _describe(self, nodes: list) -> Route:
         edges, length, sun_m, coords = [], 0.0, 0.0, []
         for u, v in zip(nodes[:-1], nodes[1:]):
