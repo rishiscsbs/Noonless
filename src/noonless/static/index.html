@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <title>Noonless: shade-first walking routes</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#ffc931">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ffc931' d='M0 0h32v32H0z'/%3E%3Cpath fill='%230b5c63' d='M8 6v20h20z'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f4ecdd">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23f4ecdd' d='M0 0h32v32H0z'/%3E%3Cpath fill='%2317563f' d='M8 6v20h20z'/%3E%3C/svg%3E">
 <link rel="preload" href="/static/fonts/AnekLatin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
 <style>
   /* Anek Latin by Ek Type, SIL Open Font License (fonts/OFL.txt) */
   @font-face {
@@ -16,151 +16,159 @@
     font-weight: 400 700; font-stretch: 75% 125%; font-display: swap;
   }
   :root {
-    --chalk: #f6f8f5; --wall: #ffffff; --raised: #e9eeea;
-    --ink: #10211d; --ink-2: #3a4b46; --ink-3: #54645f; --line: rgb(16 33 29 / .14);
-    --sky: #ffc931; --sun: #f07a1a; --shade: #0b5c63; --night: #10262b; --error: #a3230f;
+    --cream: #f4ecdd; --card: #fffaf0; --raised: #ece3d1; --sage: #b7c4ab;
+    --ink: #17261f; --ink-2: #3b4a41; --ink-3: #56645b; --line: rgb(23 38 31 / .16);
+    --sun: #c4500f; --shade: #17563f; --error: #9c1f0e;
+    --lift: 0 1px 2px rgb(60 48 24 / .18), 0 8px 24px rgb(60 48 24 / .16);
     --ease: cubic-bezier(.22, 1, .36, 1);
     /* sign shadows on the map: direction (degrees) and length (1 = as long as the sign is tall) */
     --cast-dir: 0deg; --cast-len: 0;
+    --dock: 0px;  /* height covered by the phone card */
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body {
-    display: grid; grid-template: auto minmax(0, 1fr) / 360px minmax(0, 1fr); height: 100dvh; overflow: hidden;
-    font: 400 16px/24px "Anek Latin", "Trebuchet MS", sans-serif; color: var(--ink); background: var(--chalk);
+    position: relative; height: 100dvh; overflow: hidden;
+    font: 400 16px/24px "Anek Latin", "Trebuchet MS", sans-serif; color: var(--ink); background: var(--cream);
     font-variant-numeric: tabular-nums;
   }
-
-  /* Street scene */
-  header { grid-area: 1 / 1; background: var(--sky); overflow: hidden; transition: background-color .5s var(--ease), color .5s var(--ease); }
-  .brand { padding: 20px 24px 0; }
-  h1 { margin: 0; font-size: 40px; line-height: 40px; font-weight: 600; font-stretch: 125%; letter-spacing: -.02em; }
-  #area { margin: 0; font-size: 16px; line-height: 20px; }
-  #scene { display: block; width: 100%; aspect-ratio: 360 / 148; }
-  #scene g, #scene path, #scene rect { transition: transform .5s var(--ease), fill .5s var(--ease), opacity .5s var(--ease); }
-  #sunArm { transform-origin: 136px 60px; transform: rotate(0deg); }
-  #wallShade { transform-origin: 136px 132px; transform: scaleX(0); }
-  #walkShade { transform-origin: 196px 132px; transform: scaleX(0); }
-  body.night header { background: var(--night); color: #eef3f0; }
-  body.night #sunArm { opacity: 0; }
-  body.night #scene .facade { fill: #2b444a; }
-  body.night #scene .ground { fill: #1c363c; }
-  body.night #scene .detail { fill: #ffc931; }
-  body.night #scene .walker { fill: #eef3f0; stroke: #eef3f0; }
+  h1, h2, p { margin: 0; }
 
   /* Map */
-  #map { grid-area: 1 / 2 / 3 / 3; background: var(--raised); font: inherit; }
-  #map .leaflet-tile-pane { filter: grayscale(.9) brightness(1.03); }
-  #map .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; color: var(--ink); font-size: 22px; }
-  #map .leaflet-control-attribution { padding: 4px 8px; font: 400 12px/16px "Anek Latin", sans-serif; color: var(--ink); background: rgb(255 255 255 / .94); }
-  #map .leaflet-control-attribution a { color: var(--ink); text-decoration: underline; }
-  .leaflet-streets-pane { transition: opacity .3s var(--ease); }
-  .has-routes .leaflet-streets-pane { opacity: .4; }
+  #map { position: absolute; inset: 0; font: inherit; }
+  #map .maplibregl-canvas { outline-offset: -4px; }
+  #map .maplibregl-ctrl-bottom-right { bottom: var(--dock); max-width: 100%; }
+  #map .maplibregl-ctrl-attrib { margin: 0; padding: 4px 8px; font: 400 12px/16px "Anek Latin", sans-serif; background: var(--card); }
+  #map .maplibregl-ctrl-attrib, #map .maplibregl-ctrl-attrib a { color: var(--ink); }
+  #map .maplibregl-ctrl-attrib a { text-decoration: underline; }
+  #map .maplibregl-ctrl-top-right { top: 200px; right: 16px; }
+  #map .maplibregl-ctrl-group { margin: 0; border-radius: 12px; background: var(--card); box-shadow: var(--lift); overflow: hidden; }
+  body:not(.three) #map .maplibregl-ctrl-compass { display: none; }
+  #map .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+  .maplibregl-popup-content { padding: 4px 8px; border-radius: 6px; font: 500 14px/20px "Anek Latin", sans-serif; color: var(--ink); background: var(--card); }
 
-  .sign { width: 0 !important; height: 0 !important; }
-  .sign i { position: absolute; display: block; }
+  .sign, .cast { width: 0; height: 0; pointer-events: none; }
+  .sign i, .cast i { position: absolute; display: block; }
   .sign .post { left: -2px; bottom: 0; width: 4px; height: 44px; background: var(--ink); }
   .sign .board {
     left: -28px; bottom: 24px; width: 56px; height: 28px; border-radius: 4px; border: 2px solid var(--ink);
-    background: var(--sky); color: var(--ink); font: 600 16px/26px "Anek Latin", sans-serif; text-align: center;
+    background: var(--card); color: var(--ink); font: 600 16px/26px "Anek Latin", sans-serif; text-align: center;
   }
   .sign.end .board { background: var(--ink); color: #fff; }
-  .sign .cast {
-    left: -28px; bottom: 0; width: 56px; height: 52px; background: var(--ink); opacity: .26;
+  .cast i {
+    left: -28px; bottom: 0; width: 56px; height: 52px; background: var(--ink); opacity: .3;
     clip-path: polygon(0 0, 100% 0, 100% 54%, 53.5% 54%, 53.5% 100%, 46.5% 100%, 46.5% 54%, 0 54%);
     transform-origin: 50% 100%; transform: rotate(var(--cast-dir)) scaleY(var(--cast-len));
-    transition: transform .5s var(--ease);
   }
-
-  .tag.leaflet-tooltip {
-    padding: 4px 8px; border-radius: 6px; font: 600 14px/20px "Anek Latin", sans-serif; box-shadow: 0 1px 4px rgb(16 33 29 / .3);
-  }
-  .tag.leaflet-tooltip::before { display: none; }
+  .tag { padding: 4px 8px; border-radius: 6px; font: 600 14px/20px "Anek Latin", sans-serif; white-space: nowrap; pointer-events: none; box-shadow: var(--lift); }
   .tag.quick { color: var(--ink); background: #fff; border: 2px dashed var(--ink); }
   .tag.cool { color: #fff; background: var(--shade); border: 2px solid var(--shade); }
 
-  /* Panel */
-  #panel { grid-area: 2 / 1; overflow-y: auto; padding: 20px 24px 24px; border-right: 1px solid var(--line); }
-  #status { margin: 0; font-size: 20px; line-height: 28px; font-weight: 500; }
-  #status:empty { display: none; }
+  /* Sun dial and 2D / 3D switch */
+  #tools { position: absolute; top: 16px; right: 16px; display: grid; justify-items: end; gap: 12px; pointer-events: none; }
+  #tools > * { pointer-events: auto; background: var(--card); border-radius: 12px; box-shadow: var(--lift); }
+  #dial { display: block; width: 116px; height: 116px; padding: 4px; }
+  #dial text { font: 500 11px "Anek Latin", sans-serif; fill: var(--ink-2); text-anchor: middle; }
+  .views { display: flex; padding: 4px; }
+  .views button { width: 48px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; }
+  .views button[aria-pressed=true] { background: var(--ink); color: #fff; }
+
+  /* Cards */
+  #cards {
+    position: absolute; top: 0; left: 0; bottom: 0; width: 352px; padding: 16px 0 16px 16px;
+    display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; overflow-y: auto; pointer-events: none; scrollbar-width: none;
+  }
+  .card { padding: 16px 20px; background: var(--card); border-radius: 16px; box-shadow: var(--lift); pointer-events: auto; }
+  h1 { font-size: 26px; line-height: 28px; font-weight: 600; font-stretch: 125%; letter-spacing: -.01em; }
+  #area { font-size: 14px; line-height: 20px; color: var(--ink-2); }
+  #answerCard { display: grid; gap: 12px; }
+  #status { font-size: 18px; line-height: 24px; font-weight: 500; }
+  #status:empty, #answer:empty, #details:empty { display: none; }
   #status.err { color: var(--error); }
-  #answer h2 { margin: 0 0 12px; font-size: 28px; line-height: 32px; font-weight: 500; text-wrap: balance; }
+  #answer h2 { margin: 0 0 12px; font-size: 26px; line-height: 28px; font-weight: 500; text-wrap: balance; }
   #answer p { margin: 0 0 12px; color: var(--ink-2); }
   #answer .warn { color: var(--error); }
-  .strip { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; margin-top: 4px; }
+  .strip { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: 8px; margin-top: 4px; }
   .strip .name { font-size: 14px; line-height: 16px; font-weight: 500; }
   .strip svg { display: block; width: 72px; height: 8px; margin-top: 2px; }
-  .bar { display: flex; height: 36px; }
-  .bar span { overflow: hidden; white-space: nowrap; padding-left: 8px; font-size: 14px; line-height: 36px; font-weight: 500; }
-  .bar .in-sun { background: var(--sun); color: var(--ink); }
-  .bar .in-shade { background: var(--shade); color: #fff; }
+  .bar { display: flex; height: 32px; }
+  .bar span { overflow: hidden; white-space: nowrap; padding-left: 8px; font-size: 14px; line-height: 32px; font-weight: 500; color: #fff; }
+  .bar .in-sun { background: var(--sun); }
+  .bar .in-shade { background: var(--shade); }
 
-  .when { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+  .when { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   label, .label { display: block; margin-bottom: 4px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ink-2); }
   input[type=date], input[type=time], button {
-    width: 100%; min-width: 0; height: 44px; padding: 0 12px; font: inherit; color: var(--ink);
-    background: var(--wall); border: 1px solid var(--ink-3); border-radius: 8px;
+    width: 100%; min-width: 0; height: 44px; padding: 0 8px 0 12px; font: inherit; color: var(--ink);
+    background: #fff; border: 1px solid var(--ink-3); border-radius: 8px;
   }
   button { font-weight: 500; cursor: pointer; transition: background-color .15s var(--ease), transform .15s var(--ease); }
-  button:hover { background: var(--raised); }
+  #cards button { padding: 0 12px; }
+  #cards button:hover { background: var(--raised); }
   button:active { transform: scale(.98); }
-  :focus-visible { outline: 3px solid var(--shade); outline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
   #more { display: none; }
 
-  .group { margin-top: 24px; }
+  .group { margin-top: 16px; }
   .between { display: flex; justify-content: space-between; gap: 12px; }
-  .note { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); }
-  input[type=range] { display: block; width: 100%; height: 32px; margin: 0; accent-color: var(--shade); }
-  .check { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0 0 4px; font-size: 16px; color: var(--ink); }
+  .note { font-size: 14px; line-height: 20px; color: var(--ink-2); }
+  #sun { margin-top: 8px; }
+  input[type=range] { display: block; width: 100%; height: 28px; margin: 0; accent-color: var(--shade); }
+  .check { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; font-size: 16px; color: var(--ink); }
   .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--shade); }
-  .legend { display: flex; align-items: center; height: 12px; }
+  .legend { display: flex; align-items: center; height: 12px; margin-top: 4px; }
   .legend i { flex: 1; }
   table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 14px; line-height: 20px; }
-  th, td { padding: 8px 0 8px 8px; text-align: right; font-weight: 400; border-bottom: 1px solid var(--line); }
+  th, td { padding: 4px 0 4px 8px; text-align: right; font-weight: 400; border-bottom: 1px solid var(--line); }
   thead th { color: var(--ink-2); font-weight: 500; }
   th:first-child { text-align: left; padding-left: 0; }
   #sources { overflow-wrap: anywhere; }
+  #details + #sources { margin-top: 0; }
 
   /* One entrance on load */
   @keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
-  .brand, #scene, #panel { animation: arrive .45s var(--ease) backwards; }
-  #scene { animation-delay: .06s; }
-  #panel { animation-delay: .12s; }
+  .card, #tools > * { animation: arrive .45s var(--ease) backwards; }
+  #cards .card:nth-of-type(2) { animation-delay: .06s; }
+  #tools > * { animation-delay: .12s; }
 
-  /* Phone: scene strip, then the map, then a short sheet */
+  /* Phone: the map fills the screen, with one card at the bottom */
   @media (max-width: 600px), (max-width: 820px) and (orientation: portrait) {
-    body { grid-template: 80px minmax(0, 1fr) auto / minmax(0, 1fr); }
-    header { display: flex; justify-content: space-between; }
-    .brand { padding: 12px 0 0 16px; }
-    h1 { font-size: 28px; line-height: 28px; }
-    #area { font-size: 14px; line-height: 16px; }
-    #scene { flex: none; width: 195px; height: 80px; }
-    #map { grid-area: 2 / 1; }
-    #panel { grid-area: 3 / 1; max-height: 44dvh; padding: 12px 16px; border: 0; border-top: 1px solid var(--line); }
-    #status { font-size: 18px; line-height: 24px; }
-    #answer h2 { font-size: 22px; line-height: 24px; margin-bottom: 8px; }
-    #answer p { margin-bottom: 8px; font-size: 14px; line-height: 20px; }
-    .bar { height: 28px; }
-    .bar span { line-height: 28px; }
-    .when { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 72px; gap: 8px; margin-top: 12px; }
+    #brand { position: fixed; top: 8px; left: 8px; z-index: 1; padding: 8px 12px; background: var(--card); border-radius: 12px; box-shadow: var(--lift); }
+    h1 { font-size: 20px; line-height: 20px; }
+    #area { font-size: 12px; line-height: 16px; }
+    #tools { top: 8px; right: 8px; gap: 8px; }
+    #dial { width: 92px; height: 92px; }
+    .views button { width: 44px; height: 40px; }
+    #map .maplibregl-ctrl-top-right { top: 164px; right: 8px; }
+    #cards {
+      top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 44dvh; padding: 12px; gap: 12px;
+      background: var(--card); border-radius: 16px; box-shadow: var(--lift); pointer-events: auto;
+    }
+    .card { padding: 0; background: none; box-shadow: none; border-radius: 0; animation: none; }
+    #answerCard { gap: 0; }
+    #answer h2 { font-size: 20px; line-height: 24px; margin-bottom: 4px; }
+    #answer p { margin-bottom: 4px; font-size: 14px; line-height: 20px; }
+    .bar { height: 26px; }
+    .bar span { line-height: 26px; }
+    .when { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 68px; gap: 8px; }
     .when label { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
     input[type=date], input[type=time] { padding: 0 8px; }
-    #more { display: block; width: 72px; }
-    #extra { display: none; }
-    .open #extra { display: block; }
+    #more { display: block; }
+    #extra, #figures { display: none; }
+    .open #extra, .open #figures { display: block; }
+    body:has(#cards.open) #map .maplibregl-ctrl-top-right { display: none; }
   }
-  /* Phone on its side: a slimmer panel and a short scene */
+  /* Phone on its side */
   @media (max-height: 520px) and (min-width: 601px) and (orientation: landscape) {
-    body { grid-template-columns: 304px minmax(0, 1fr); }
-    header { display: flex; justify-content: space-between; height: 64px; }
-    .brand { flex: none; width: 160px; padding: 8px 0 0 16px; }
-    h1 { font-size: 24px; line-height: 24px; }
-    #area { font-size: 12px; line-height: 16px; }
-    #scene { width: 144px; height: 64px; }
-    #panel { padding: 12px 16px 16px; }
-    #answer h2 { font-size: 22px; line-height: 24px; }
-    .when { margin-top: 16px; }
-    input[type=date], input[type=time] { padding: 0 8px; }
+    input[type=date], input[type=time] { padding: 0 4px 0 8px; font-size: 14px; }
+    #cards { width: 288px; padding: 8px 0 8px 8px; gap: 8px; }
+    .card { padding: 12px; border-radius: 12px; }
+    #tools { top: 8px; right: 8px; gap: 8px; grid-auto-flow: column; direction: rtl; }
+    #tools > * { direction: ltr; align-self: start; }
+    #dial { width: 92px; height: 92px; }
+    #map .maplibregl-ctrl-top-right { top: 108px; right: 8px; }
+    #answer h2 { font-size: 20px; line-height: 24px; margin-bottom: 4px; }
+    h1 { font-size: 20px; line-height: 20px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -168,89 +176,104 @@
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">
-    <h1>Noonless</h1>
-    <p id="area">Loading</p>
-  </div>
-  <!-- 12 units = 1 m. The wall is 6 m tall, the walker 1.7 m and 5 m from the wall. -->
-  <svg id="scene" viewBox="0 0 360 148" role="img" aria-label="Street with a wall, its shadow and a walker">
-    <g id="sunArm"><circle cx="92" cy="60" r="11" fill="#fff"/></g>
-    <path class="ground" fill="#fff3cf" d="M0 132h360v16H0z"/>
-    <g id="wallShade"><path fill="#0b5c63" d="M136 60v72h1z"/><path fill="#073f45" d="M136 132h1v16h-1z"/></g>
-    <g id="walkShade"><path fill="#073f45" d="M196 134h1v4h-1z"/></g>
-    <path class="facade" fill="#fff" d="M0 60h136v72H0z"/>
-    <path fill="#10211d" d="M0 56h136v4H0z"/>
-    <path fill="#f07a1a" d="M16 84h72v8H16z"/>
-    <path class="detail" fill="#10211d" d="M24 100h20v32H24zM56 100h24v16H56zM104 72h16v20h-16z"/>
-    <g class="walker" fill="#10211d" stroke="#10211d" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="197" cy="114" r="2.6" stroke="none"/>
-      <path fill="none" stroke-width="3.6" d="M196 119l-.5 5"/>
-      <path fill="none" stroke-width="2" d="M195.500 124l4 3.500 .5 4M195.500 124l-1.500 4-3 3M196 119l4 3 2-1M196 119l-3.500 3.500"/>
-    </g>
-  </svg>
-</header>
-
 <main id="map" aria-label="Map. Choose a start and an end"></main>
 
-<section id="panel" aria-label="Routes and settings">
-  <p id="status" role="status"></p>
-  <div id="answer" aria-live="polite"></div>
-
-  <div class="when">
-    <div><label for="date">Date</label><input type="date" id="date" value="2026-03-21"></div>
-    <div><label for="time">Time</label><input type="time" id="time" value="16:00" step="900"></div>
-    <button id="more" aria-expanded="false" aria-controls="extra">More</button>
+<div id="tools">
+  <!-- Seen from above, like the map: the rim is the horizon, the middle is straight overhead. -->
+  <svg id="dial" viewBox="0 0 108 108" role="img" aria-label="Sun position">
+    <g id="dialTurn">
+      <circle id="sky" cx="54" cy="54" r="38" fill="#fff" stroke="#17261f" stroke-width="1.5"/>
+      <path id="dayPath" fill="none" stroke="#c4500f" stroke-width="2" stroke-dasharray="1 4" stroke-linecap="round"/>
+      <path id="dialShade" stroke="#17563f" stroke-width="5"/>
+      <circle cx="54" cy="54" r="3.5" fill="#17261f"/>
+      <text x="54" y="12">N</text><text x="101" y="58">E</text><text x="54" y="104">S</text><text x="7" y="58">W</text>
+      <circle id="sunDot" r="7.5" fill="#e8811a" stroke="#17261f" stroke-width="1.5"/>
+    </g>
+  </svg>
+  <div class="views" role="group" aria-label="Map view">
+    <button id="flat" aria-pressed="true">2D</button><button id="tilt" aria-pressed="false">3D</button>
   </div>
+</div>
 
-  <div id="extra">
-    <p class="note" id="sun" style="margin-top:8px"></p>
+<div id="cards">
+  <section class="card" id="answerCard" aria-label="Routes">
+    <div id="brand"><h1>Noonless</h1><p id="area">Loading</p></div>
+    <p id="status" role="status"></p>
+    <div id="answer" aria-live="polite"></div>
+  </section>
 
-    <div class="group">
-      <div class="between"><label for="a">Sun avoidance</label><span class="label">a = <span id="aval"></span></span></div>
-      <input type="range" id="a" min="0" max="10" step="0.5" aria-describedby="ahelp">
-      <p class="note" id="ahelp"></p>
+  <section class="card" id="settings" aria-label="Settings">
+    <div class="when">
+      <div><label for="date">Date</label><input type="date" id="date" value="2026-03-21"></div>
+      <div><label for="time">Time</label><input type="time" id="time" value="16:00" step="900"></div>
+      <button id="more" aria-expanded="false" aria-controls="extra figures">More</button>
     </div>
-
-    <div class="group">
-      <label class="check"><input type="checkbox" id="showShade" checked> Colour streets by sun</label>
-      <div class="legend" id="legend"></div>
-      <div class="between note"><span>Shade</span><span>Sun</span></div>
+    <div id="extra">
+      <p class="note" id="sun"></p>
+      <div class="group">
+        <div class="between"><label for="a">Sun avoidance</label><span class="label">a = <span id="aval"></span></span></div>
+        <input type="range" id="a" min="0" max="10" step="0.5" aria-describedby="ahelp">
+        <p class="note" id="ahelp"></p>
+      </div>
+      <div class="group">
+        <label class="check"><input type="checkbox" id="showGround" checked> Show shade on the ground</label>
+        <label class="check"><input type="checkbox" id="showShade" checked> Colour streets by sun</label>
+        <div class="legend" id="legend"></div>
+        <div class="between note"><span>Shade</span><span>Sun</span></div>
+      </div>
+      <div class="group"><button id="clear">Clear points</button></div>
     </div>
+  </section>
 
-    <div class="group" id="details"></div>
-    <div class="group"><button id="clear">Clear points</button></div>
-    <p class="group note" id="sources"></p>
-  </div>
-</section>
+  <section class="card" id="figures" aria-label="Figures and data sources">
+    <div id="details"></div>
+    <p class="note" id="sources"></p>
+  </section>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
-const INK = '#10211d', SHADE = '#0b5c63';
-const map = L.map('map', { zoomSnap: 0.25, zoomDelta: 1 });
-map.createPane('streets').style.zIndex = 390;  // under the routes
-map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 20, maxNativeZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> | Buildings: Google Open Buildings 2.5D | Trees: Meta/WRI canopy height'
-}).addTo(map);
-new ResizeObserver(() => { map.invalidateSize({ pan: false }); keepInView(); }).observe($('map'));
+const INK = '#17261f', SHADE = '#17563f';
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const phone = matchMedia('(max-width: 600px), (max-width: 820px) and (orientation: portrait)');
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-let areaBox = null, routeBox = null;  // what the map should keep showing when its size changes
-let start = null, end = null, streetLayer = null, routeLayers = [];
+function setStatus(msg, err = false) { $('status').textContent = msg; $('status').className = err ? 'err' : ''; }
+
+let map;
+try {
+  map = new maplibregl.Map({
+    container: 'map', center: [0, 0], zoom: 1, maxPitch: 60, attributionControl: false, pitchWithRotate: true,
+    style: {
+      version: 8,
+      sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> | Buildings: Google Open Buildings 2.5D | Trees: Meta/WRI canopy height' } },
+      layers: [
+        { id: 'paper', type: 'background', paint: { 'background-color': '#efe3cb' } },
+        { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -0.9, 'raster-opacity': 0.82, 'raster-contrast': 0.12 } }
+      ]
+    }
+  });
+} catch (e) { setStatus('This browser cannot draw the map because WebGL is off', true); throw e; }
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+map.addControl(new maplibregl.AttributionControl({ compact: false }), 'bottom-right');
+
+let areaBox = null, routeBox = null, routes = null, tags = [];
+let start = null, end = null, in3D = false, shapesReady = null;
 let streetJob = 0, routeJob = 0;  // ignore answers to questions the user has since changed
 
+/* ---------- streets ---------- */
 // Five steps, shade to sun. Sunnier streets are also drawn wider, so colour is not the only cue.
-const STEPS = [['#0b5c63', 3], ['#3b8c92', 4], ['#8f7f4c', 5], ['#f07a1a', 6], ['#c23a08', 7]];
-const step = share => STEPS[Math.min(4, Math.floor(share * 5))];
+const STEPS = [['#17563f', 3], ['#5a8c6c', 4], ['#9a8238', 5], ['#dd7a1c', 6], ['#b8380c', 7]];
+const byShare = pick => ['step', ['get', 'sun_share'], pick(STEPS[0]), ...STEPS.slice(1).flatMap((s, i) => [(i + 1) / 5, pick(s)])];
 STEPS.forEach(([c, w]) => {
   const i = document.createElement('i');
   i.style.cssText = `background:${c};height:${w + 3}px`;
   $('legend').append(i);
 });
 
-function setStatus(msg, err = false) { $('status').textContent = msg; $('status').className = err ? 'err' : ''; }
 function prompt_() { setStatus(start && end ? '' : start ? 'Now choose where you are going' : 'Choose a start on the map'); }
 function query() { return `date=${$('date').value}&time=${$('time').value}`; }
 
@@ -261,103 +284,234 @@ async function getJSON(url) {
   return j;
 }
 
-async function loadStreets() {
+function show(layers, on) { layers.forEach(l => map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none')); }
+function fadeStreets() {
+  map.setPaintProperty('streets', 'line-opacity', routes ? 0.45 : 1);
+  map.setPaintProperty('streets-edge', 'line-opacity', routes ? 0.45 : 1);
+}
+
+async function loadTime() {
   const job = ++streetJob;
-  if (streetLayer) { map.removeLayer(streetLayer); streetLayer = null; }
-  if (!$('showShade').checked) return;
   setStatus('Working out the shade for this time');
   try {
+    moveSun().catch(() => {});  // the dial moves at once; exact figures follow
     const g = await getJSON(`/api/streets?${query()}`);
     if (job !== streetJob) return;
-    const casing = L.geoJSON(g, { pane: 'streets', interactive: false, style: f => ({ className: 'street', color: '#fff', weight: step(f.properties.sun_share)[1] + 3 }) });
-    const lines = L.geoJSON(g, { pane: 'streets', style: f => { const [color, weight] = step(f.properties.sun_share); return { className: 'street', color, weight }; } })
-      .bindTooltip(l => `${Math.round(l.feature.properties.sun_share * 100)}% in sun`, { sticky: true });
-    streetLayer = L.layerGroup([casing, lines]).addTo(map);
+    map.getSource('streets').setData(g);
+    map.getSource('shade').updateImage({ url: `/api/shade.png?${query()}` });
+    showGround();
+    show(['streets', 'streets-edge'], $('showShade').checked);
     showSun(g.sun, g.time_used);
     prompt_();
-  } catch (e) { if (job === streetJob) setStatus(e.message, true); }
+  } catch (e) {
+    if (job !== streetJob) return;
+    map.getSource('streets').setData(EMPTY);
+    show(['shade'], false);
+    setStatus(e.message, true);
+  }
 }
+function showGround() { show(['shade'], $('showGround').checked); }
 
+/* ---------- sun ---------- */
+let sunPath = null, sunAt = null, sunFrame = 0;
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+// Place on the dial: north up, rim = horizon, middle = overhead.
+const onDial = (el, az) => { const r = 38 * (90 - el) / 90, t = az * Math.PI / 180; return [54 + r * Math.sin(t), 54 - r * Math.cos(t)]; };
+
+function sunFrom(minutes) {
+  const k = Math.min(minutes / 15, 95), i = Math.floor(k), j = Math.min(i + 1, 95), f = k - i;
+  const turn = ((sunPath.azimuth[j] - sunPath.azimuth[i] + 540) % 360) - 180;
+  return [sunPath.elevation[i] + (sunPath.elevation[j] - sunPath.elevation[i]) * f, sunPath.azimuth[i] + turn * f];
+}
+function drawSun(el, az) {
+  const [x, y] = onDial(Math.max(el, -8), az), up = el > 0, tan = Math.tan(Math.max(el, .1) * Math.PI / 180);
+  $('sunDot').setAttribute('cx', x); $('sunDot').setAttribute('cy', y);
+  $('sunDot').setAttribute('fill', up ? '#e8811a' : '#8d968f');
+  $('sky').setAttribute('fill', up ? '#ffffff' : '#c9cec6');
+  const len = up ? Math.min(12 / tan, 34) : 0, t = (az + 180) * Math.PI / 180;
+  $('dialShade').setAttribute('d', `M54 54L${54 + len * Math.sin(t)} ${54 - len * Math.cos(t)}`);
+  root.style.setProperty('--cast-dir', `${az + 180}deg`);
+  root.style.setProperty('--cast-len', up ? Math.min(1 / tan, 2.5).toFixed(3) : 0);
+}
+function lightFrom(el, az) {
+  // MapLibre counts the light's compass angle from north and its height from overhead, like our sun
+  map.setLight(el > 0 ? { anchor: 'map', position: [1.5, (az + 360) % 360, Math.min(90 - el, 80)], color: '#fff6e6', intensity: 0.38 }
+                      : { anchor: 'map', position: [1.5, 0, 20], color: '#c4d0d6', intensity: 0.12 });
+}
+async function moveSun() {
+  const date = $('date').value, [h, m] = $('time').value.split(':').map(Number);
+  if (!date || isNaN(h)) return;
+  if (!sunPath || sunPath.date !== date) {
+    const p = await getJSON(`/api/sunpath?${query()}`);
+    if (date !== $('date').value) return;
+    sunPath = p;
+    let d = '';
+    p.elevation.forEach((el, i) => { if (el > 0) d += `${d ? 'L' : 'M'}${onDial(el, p.azimuth[i]).map(v => v.toFixed(1)).join(' ')}`; });
+    $('dayPath').setAttribute('d', d);
+  }
+  const to = Math.min(Math.round((h * 60 + m) / 15) * 15, 1425), from = sunAt ?? to, t0 = performance.now();
+  lightFrom(...sunFrom(to));
+  cancelAnimationFrame(sunFrame);
+  const tick = now => {
+    const k = still.matches ? 1 : Math.min((now - t0) / 700, 1);
+    sunAt = from + (to - from) * (1 - (1 - k) ** 3);
+    drawSun(...sunFrom(sunAt));
+    if (k < 1) sunFrame = requestAnimationFrame(tick);
+  };
+  tick(performance.now());
+}
 function showSun(s, t) {
-  document.body.classList.toggle('night', s.night);
-  const tan = s.night ? Infinity : Math.tan(s.elevation * Math.PI / 180);
-  const metres = 6 / tan, walkerInShade = 6 - 5 * tan >= 1.7;
-  $('sunArm').style.transform = `rotate(${s.night ? -10 : s.elevation}deg)`;
-  $('wallShade').style.transform = `scaleX(${Math.min(metres * 12, 400)})`;
-  $('walkShade').style.transform = `scaleX(${walkerInShade ? 0 : Math.min(1.7 / tan * 12, 200)})`;
-  root.style.setProperty('--cast-dir', `${s.azimuth + 180}deg`);
-  root.style.setProperty('--cast-len', Math.min(1 / tan, 2.5).toFixed(3));
-  $('sun').textContent = s.night
+  const metres = 6 / Math.tan(s.elevation * Math.PI / 180);
+  const text = s.night
     ? `At ${t} the sun is below the horizon, so there is no sun penalty`
     : `At ${t} the sun is ${s.elevation}° high in the ${COMPASS[Math.round(s.azimuth / 45) % 8]} (${s.azimuth}°). A 6 m wall casts a ${metres.toFixed(metres < 10 ? 1 : 0)} m shadow.`;
+  $('sun').textContent = text;
+  $('dial').setAttribute('aria-label', text);
 }
 
+/* ---------- 2D and 3D ---------- */
+function loadShapes() {
+  return shapesReady ||= getJSON('/api/shapes')
+    .then(g => { map.getSource('shapes').setData(g); return new Promise(ok => map.once('idle', ok)); })
+    .catch(e => { shapesReady = null; throw e; });
+}
+async function setView(three) {
+  in3D = three;
+  document.body.classList.toggle('three', three);
+  $('flat').setAttribute('aria-pressed', !three);
+  $('tilt').setAttribute('aria-pressed', three);
+  const act = three ? 'enable' : 'disable';
+  map.dragRotate[act](); map.touchPitch[act]();
+  three ? map.touchZoomRotate.enableRotation() : map.touchZoomRotate.disableRotation();
+  three ? map.keyboard.enableRotation() : map.keyboard.disableRotation();
+  show(['trees', 'buildings'], three);
+  map.easeTo({ pitch: three ? 50 : 0, bearing: 0, duration: 700 });
+  map.once('moveend', () => keepInView(true));
+  if (!three) return;
+  if (!shapesReady) setStatus('Raising the buildings');
+  try { await loadShapes(); if ($('status').textContent === 'Raising the buildings') prompt_(); }
+  catch (e) { setStatus(`Could not load the buildings: ${e.message}`, true); }
+}
+
+// A click gives the ground point behind the pixel. If a roof or tree is in the way, walk back along
+// the line of sight to the first block it meets, so the point lands on what was clicked.
+function groundPoint(ev) {
+  if (!in3D) return ev.lngLat;
+  const hits = map.queryRenderedFeatures(ev.point, { layers: ['buildings', 'trees'] });
+  if (!hits.length) return ev.lngLat;
+  const eye = map.transform.getCameraLngLat(), high = map.transform.getCameraAltitude();
+  const G = maplibregl.MercatorCoordinate.fromLngLat(ev.lngLat), C = maplibregl.MercatorCoordinate.fromLngLat(eye);
+  const at = z => new maplibregl.MercatorCoordinate(G.x + (C.x - G.x) * z / high, G.y + (C.y - G.y) * z / high).toLngLat();
+  const inRing = (p, ring) => ring.reduce((inside, [x, y], i) => {
+    const [u, v] = ring[(i || ring.length) - 1];
+    return (y > p.lat) !== (v > p.lat) && p.lng < (u - x) * (p.lat - y) / (v - y) + x ? !inside : inside;
+  }, false);
+  const within = (p, g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).some(r => r.filter(k => inRing(p, k)).length % 2);
+  for (let z = Math.max(...hits.map(f => f.properties.h)); z > 0; z -= 0.25) {
+    const p = at(z);
+    if (hits.some(f => f.properties.h >= z && within(p, f.geometry))) return p;
+  }
+  return ev.lngLat;
+}
+
+/* ---------- keeping things in view ---------- */
+// Space covered by the cards, the sun dial and the credits.
+function clear_() {
+  const z = map.getContainer().getBoundingClientRect(), c = $('cards').getBoundingClientRect();
+  return phone.matches
+    ? { left: 20, right: 20, top: 130, bottom: z.bottom - c.top + 52 }
+    : { left: c.right + 40, right: 72, top: 64, bottom: 48 };
+}
+function fit(box) {
+  map.fitBounds(box, { padding: clear_(), animate: false, pitch: map.getPitch(), bearing: map.getBearing(), maxZoom: 18.5 });
+}
+function keepInView(whole = false) {  // whole: the study area as well as the routes
+  if (!areaBox || map.isMoving()) return;
+  if (!routeBox && start) return;
+  const z = map.getContainer(), pad = clear_(), b = new maplibregl.LngLatBounds();
+  if (routeBox) b.extend(routeBox);
+  if (!routeBox || whole === true) b.extend(areaBox);
+  const out = () => [b.getNorthWest(), b.getNorthEast(), b.getSouthEast(), b.getSouthWest()].some(c => {
+    const p = map.project(c);
+    return p.x < pad.left - 8 || p.y < pad.top - 8 || p.x > z.clientWidth - pad.right + 8 || p.y > z.clientHeight - pad.bottom + 8;
+  });
+  if (!routeBox || whole === true || out()) fit(b);
+  for (let i = 0; i < 12 && out(); i++) map.jumpTo({ zoom: map.getZoom() - 0.15 });  // a tilted view needs a little more room
+  placeTags();
+}
+new ResizeObserver(() => {
+  root.style.setProperty('--dock', phone.matches ? `${$('cards').offsetHeight + 12}px` : '0px');
+  map.resize(); keepInView();
+}).observe($('cards'));
+addEventListener('resize', () => keepInView());
+
+/* ---------- routes ---------- */
 function clearRoutes() {
-  routeLayers.forEach(l => map.removeLayer(l)); routeLayers = []; routeBox = null;
-  $('map').classList.remove('has-routes');
+  tags.forEach(t => t.remove()); tags = []; routes = null; routeBox = null;
+  map.getSource('routes').setData(EMPTY); fadeStreets();
   $('answer').replaceChildren(); $('details').replaceChildren();
 }
 
-// Room for the signs at the top and the credits at the bottom.
-const PAD = { paddingTopLeft: [32, 60], paddingBottomRight: [32, 56], animate: false };
-function keepInView() {
-  if (!map._loaded) return;
-  if (!routeBox) { if (areaBox && !start) map.fitBounds(areaBox, { animate: false }); return; }
-  const a = map.latLngToContainerPoint(routeBox.getNorthWest()), b = map.latLngToContainerPoint(routeBox.getSouthEast()), z = map.getSize();
-  if (a.x < 32 || a.y < 60 || b.x > z.x - 32 || b.y > z.y - 56) map.fitBounds(routeBox, PAD);
-}
-
+const P = (x, y) => ({ x, y }), gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 // Points along a route, about 12 px apart.
 function dots(line) {
-  const p = line.map(c => map.latLngToContainerPoint(c)), out = [];
+  const p = line.map(([lat, lon]) => map.project([lon, lat])), out = [];
   p.forEach((q, i) => {
-    const n = p[i + 1] || q, k = Math.max(1, Math.ceil(q.distanceTo(n) / 12));
-    for (let j = 0; j < k; j++) out.push(L.point(q.x + (n.x - q.x) * j / k, q.y + (n.y - q.y) * j / k));
+    const n = p[i + 1] || q, k = Math.max(1, Math.min(200, Math.ceil(gap(q, n) / 12)));
+    for (let j = 0; j < k; j++) out.push(P(q.x + (n.x - q.x) * j / k, q.y + (n.y - q.y) * j / k));
   });
   return out;
 }
 // Where a route's label is clearest: beside a stretch only that route uses, away from signs, lines and other labels.
 function labelSpot(line, other, taken) {
-  const W = 156, H = 32, z = map.getSize(), own = dots(line), rest = dots(other);
-  const boards = [start, end].flatMap(m => { const p = map.latLngToContainerPoint(m.getLatLng());
-    return [-28, 0, 28].flatMap(x => [0, -24, -52].map(y => L.point(p.x + x, p.y + y))); });
+  const W = shortTags() ? 96 : 156, H = 32, z = map.getContainer(), pad = clear_(), own = dots(line), rest = dots(other);
+  const boards = [start, end].flatMap(m => { const p = map.project(m.getLngLat());
+    return [-28, 0, 28].flatMap(x => [0, -24, -52].map(y => P(p.x + x, p.y + y))); });
   const avoid = [...own, ...rest, ...boards, ...taken];
   let best = null, top = -Infinity;
-  for (const q of own) for (const direction of ['left', 'right']) {
-    const x0 = direction === 'left' ? q.x - 10 - W : q.x + 10, y0 = q.y - H / 2;
+  for (const q of own) for (const side of ['left', 'right']) {
+    const x0 = side === 'left' ? q.x - 12 - W : q.x + 12, y0 = q.y - H / 2;
     let clear = 24;
     for (const o of avoid) {
-      if (o.distanceTo(q) < 24 && own.includes(o)) continue;
+      if (gap(o, q) < 24 && own.includes(o)) continue;
       clear = Math.min(clear, Math.hypot(Math.max(x0 - o.x, 0, o.x - x0 - W), Math.max(y0 - o.y, 0, o.y - y0 - H)));
     }
-    const alone = rest.reduce((d, o) => Math.min(d, o.distanceTo(q)), 40);
-    const inside = x0 > 4 && x0 + W < z.x - 4 && y0 > 4 && y0 + H < z.y - 48;
-    const score = 2 * alone + clear - (clear < 1 ? 40 : 0) - (inside ? 0 : 200);
-    if (score > top) { top = score; best = { at: map.containerPointToLatLng(q), direction,
-      box: [0, .5, 1].flatMap(i => [0, 1].map(j => L.point(x0 + W * i, y0 + H * j))) }; }
+    const alone = rest.reduce((d, o) => Math.min(d, gap(o, q)), 40);
+    const inside = x0 > pad.left - 20 && x0 + W < z.clientWidth - pad.right + 8 && y0 > pad.top - 48 && y0 + H < z.clientHeight - pad.bottom + 16;
+    const score = 5 * alone + clear - (clear < 1 ? 90 : 0) - (inside ? 0 : 200);
+    if (score > top) { top = score; best = { at: map.unproject([q.x, q.y]), side,
+      box: [0, .5, 1].flatMap(i => [0, 1].map(j => P(x0 + W * i, y0 + H * j))) }; }
   }
   return best;
 }
-
-function drawRoutes(a, b, same) {
-  const line = (pts, o) => routeLayers.push(L.polyline(pts, { interactive: false, lineJoin: 'round', ...o }).addTo(map));
-  const tag = (spot, cls, text) => routeLayers.push(
-    L.tooltip({ permanent: true, direction: spot.direction, offset: [spot.direction === 'left' ? -10 : 10, 0], className: `tag ${cls}`, opacity: 1 })
-      .setLatLng(spot.at).setContent(text).addTo(map));
-  $('map').classList.add('has-routes');
-  routeBox = L.latLngBounds([...a.line, ...b.line, start.getLatLng(), end.getLatLng()]);
-  keepInView();
-  // Shade-first is a wide solid band. Shortest is a narrow white track with black dashes, so it still shows where the two overlap.
-  line(b.line, { color: '#fff', weight: 16 });
-  line(a.line, { color: '#fff', weight: 11 });
-  line(b.line, { color: SHADE, weight: 12 });
-  line(a.line, { color: '#fff', weight: 6 });
-  line(a.line, { color: INK, weight: 4, dashArray: '10 7', lineCap: 'butt' });
+const shortTags = () => phone.matches || innerHeight <= 520;
+function placeTags() {
+  tags.forEach(t => t.remove()); tags = [];
+  if (!routes) return;
+  const { a, b, same } = routes;
+  const tag = (spot, cls, text) => {
+    const el = document.createElement('div');
+    el.className = `tag ${cls}`; el.textContent = shortTags() ? text.split(',')[0] : text;
+    tags.push(new maplibregl.Marker({ element: el, anchor: spot.side === 'left' ? 'right' : 'left', offset: [spot.side === 'left' ? -12 : 12, 0] })
+      .setLngLat(spot.at).addTo(map));
+  };
   if (same) return tag(labelSpot(a.line, [], []), 'cool', `Same route, ${a.walk_min.toFixed(1)} min`);
   const quick = labelSpot(a.line, b.line, []);
   tag(quick, 'quick', `Shortest, ${a.walk_min.toFixed(1)} min`);
   tag(labelSpot(b.line, a.line, quick.box), 'cool', `Shade-first, ${b.walk_min.toFixed(1)} min`);
+}
+map.on('moveend', e => { if (e.originalEvent) placeTags(); });
+map.on('zoomend', placeTags);
+map.on('rotate', () => $('dialTurn').setAttribute('transform', `rotate(${-map.getBearing()} 54 54)`));
+
+function drawRoutes(a, b, same) {
+  routes = { a, b, same };
+  const line = (id, r) => ({ type: 'Feature', properties: { id }, geometry: { type: 'LineString', coordinates: r.line.map(([lat, lon]) => [lon, lat]) } });
+  map.getSource('routes').setData({ type: 'FeatureCollection', features: [line('short', a), line('cool', b)].filter(f => f.geometry.coordinates.length > 1) });
+  routeBox = new maplibregl.LngLatBounds();
+  [...a.line, ...b.line].forEach(([lat, lon]) => routeBox.extend([lon, lat]));
+  routeBox.extend(start.getLngLat()).extend(end.getLngLat());
+  fadeStreets(); keepInView();
 }
 
 const KEY = {
@@ -402,7 +556,7 @@ async function route() {
   const job = ++routeJob;
   if (!(start && end)) { clearRoutes(); return; }
   setStatus('Finding routes');
-  const s = start.getLatLng(), e = end.getLatLng();
+  const s = start.getLngLat(), e = end.getLngLat();
   try {
     const r = await getJSON(`/api/route?${query()}&a=${$('a').value}&slat=${s.lat}&slon=${s.lng}&elat=${e.lat}&elon=${e.lng}`);
     if (job !== routeJob) return;
@@ -410,56 +564,103 @@ async function route() {
     clearRoutes();
     showAnswer(r, same);
     setStatus('');
-    map.invalidateSize({ pan: false });
     drawRoutes(a, b, same);
     showSun(r.sun, r.time_used);
   } catch (err) { if (job === routeJob) { clearRoutes(); setStatus(err.message, true); } }
 }
 
-function sign(latlng, cls, text) {
-  return L.marker(latlng, { title: text, alt: text, interactive: false, keyboard: false, icon: L.divIcon({
-    className: `sign ${cls}`, iconSize: [0, 0],
-    html: `<i class="cast"></i><i class="post"></i><i class="board">${text}</i>` }) }).addTo(map);
+// A sign stands upright; its shadow is a second marker that lies flat on the map.
+function sign(at, cls, text) {
+  const el = document.createElement('div'), flat = document.createElement('div');
+  el.className = `sign ${cls}`; el.innerHTML = `<i class="post"></i><i class="board">${text}</i>`;
+  flat.className = 'cast'; flat.innerHTML = '<i></i>';
+  const shadow = new maplibregl.Marker({ element: flat, pitchAlignment: 'map', rotationAlignment: 'map' }).setLngLat(at).addTo(map);
+  const m = new maplibregl.Marker({ element: el }).setLngLat(at).addTo(map);
+  return { getLngLat: () => m.getLngLat(), remove() { m.remove(); shadow.remove(); } };
 }
 function clearPoints() {
-  if (start) map.removeLayer(start);
-  if (end) map.removeLayer(end);
+  if (start) start.remove();
+  if (end) end.remove();
   start = end = null; route(); prompt_();
 }
-
-map.on('click', ev => {
+function pick(ev) {
+  const at = groundPoint(ev);
   if (start && end) clearPoints();
-  if (!start) { start = sign(ev.latlng, 'start', 'Start'); prompt_(); }
-  else { end = sign(ev.latlng, 'end', 'End'); route(); }
-});
+  if (!start) { start = sign(at, 'start', 'Start'); prompt_(); }
+  else { end = sign(at, 'end', 'End'); route(); }
+}
 
 function showA() {
   const a = Number($('a').value);
   $('aval').textContent = a;
   $('ahelp').textContent = a === 0 ? 'Shortest route only, sun is ignored' : `A metre in sun counts as ${a + 1} metres in shade`;
 }
+
+/* ---------- start ---------- */
+function addLayers(info) {
+  const [nw, ne, se, sw] = info.corners;
+  const square = [nw, ne, se, sw, nw];
+  const mx = (ne[0] - nw[0]) * 0.012, my = (nw[1] - sw[1]) * 0.012;  // the edge of the raised slab
+  const edge = [[nw[0] - mx, nw[1] + my], [ne[0] + mx, ne[1] + my], [se[0] + mx, se[1] - my], [sw[0] - mx, sw[1] - my]];
+  const ring = (outer, inner) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [outer, inner] } });
+  const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+  const src = (id, data) => map.addSource(id, { type: 'geojson', data });
+  src('outside', ring(world, square));
+  src('edge', ring([...edge, edge[0]], square));
+  src('streets', EMPTY); src('shapes', EMPTY); src('routes', EMPTY);
+  map.addSource('shade', { type: 'image', url: BLANK, coordinates: info.corners });
+
+  const line = (id, source, paint, extra = {}) => map.addLayer({ id, type: 'line', source, paint, layout: { 'line-join': 'round', 'line-cap': 'butt' }, ...extra });
+  map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': '#f4ecdd', 'fill-opacity': 0.62 } });
+  line('slab-shadow', 'edge', { 'line-color': '#4d3f22', 'line-width': 14, 'line-blur': 14, 'line-opacity': 0.35 });
+  map.addLayer({ id: 'slab', type: 'fill', source: 'edge', paint: { 'fill-color': '#8ea283' } });
+  map.addLayer({ id: 'shade', type: 'raster', source: 'shade', paint: { 'raster-opacity': 0.32, 'raster-fade-duration': 200 } });
+  line('streets-edge', 'streets', { 'line-color': '#fffaf0', 'line-width': byShare(s => s[1] + 3) });
+  line('streets', 'streets', { 'line-color': byShare(s => s[0]), 'line-width': byShare(s => s[1]) });
+  const block = (id, kind, paint) => map.addLayer({ id, type: 'fill-extrusion', source: 'shapes', filter: ['==', ['get', 'kind'], kind],
+    layout: { visibility: 'none' }, paint: { 'fill-extrusion-height': ['get', 'h'], ...paint } });
+  block('buildings', 'building', { 'fill-extrusion-color': ['interpolate', ['linear'], ['get', 'h'], 3, '#fbf3e1', 10, '#e9ead6', 25, '#c6d3ba'] });
+  block('trees', 'tree', { 'fill-extrusion-color': '#8db07f', 'fill-extrusion-opacity': 0.6 });
+  // Shade-first is a wide solid band. Shortest is a narrow white track with black dashes, so it still shows where the two overlap.
+  const only = id => ({ filter: ['==', ['get', 'id'], id] });
+  line('cool-edge', 'routes', { 'line-color': '#fff', 'line-width': 17 }, only('cool'));
+  line('short-edge', 'routes', { 'line-color': '#fff', 'line-width': 12 }, only('short'));
+  line('cool', 'routes', { 'line-color': SHADE, 'line-width': 13 }, only('cool'));
+  line('short-track', 'routes', { 'line-color': '#fff', 'line-width': 7 }, only('short'));
+  line('short', 'routes', { 'line-color': INK, 'line-width': 5, 'line-dasharray': [2, 1.4] }, only('short'));
+}
+
 $('clear').onclick = clearPoints;
 $('a').oninput = showA;
-$('a').onchange = route;
-$('date').onchange = $('time').onchange = async () => { await loadStreets(); route(); };
-$('showShade').onchange = async () => { await loadStreets(); prompt_(); };
+$('a').onchange = () => route();
+$('date').onchange = $('time').onchange = async () => { await loadTime(); route(); };
+$('showShade').onchange = () => show(['streets', 'streets-edge'], $('showShade').checked);
+$('showGround').onchange = showGround;
+$('flat').onclick = () => setView(false);
+$('tilt').onclick = () => setView(true);
 $('more').onclick = () => {
-  const open = $('panel').classList.toggle('open');
+  const open = $('cards').classList.toggle('open');
   $('more').textContent = open ? 'Less' : 'More';
   $('more').setAttribute('aria-expanded', open);
-  if (!open) $('panel').scrollTop = 0;
+  if (!open) $('cards').scrollTop = 0;
 };
 
 (async () => {
   try {
-    const info = await getJSON('/api/info');
+    const [info] = await Promise.all([getJSON('/api/info'), new Promise(ok => map.once('style.load', ok))]);
     $('area').textContent = info.name;
     $('a').value = info.default_a; showA();
-    $('sources').textContent = `Streets: OpenStreetMap. Buildings: ${info.buildings}. Trees: ${info.trees}. Map grid ${info.crs}, time zone ${info.timezone}.`;
-    areaBox = L.latLngBounds(info.bounds);
-    map.fitBounds(areaBox);
-    L.rectangle(info.bounds, { color: INK, weight: 1.5, fill: false, dashArray: '2 6', interactive: false }).addTo(map);
-    loadStreets();
+    $('sources').textContent = `Streets: OpenStreetMap. Buildings: ${info.buildings}. Trees: ${info.trees}. Block heights are estimates. Map grid ${info.crs}, time zone ${info.timezone}.`;
+    addLayers(info);
+    const [[s, w], [n, e]] = info.bounds;
+    areaBox = new maplibregl.LngLatBounds([w, s], [e, n]);
+    setView(false);
+    map.stop(); fit(areaBox);
+    map.on('click', pick);
+    const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12 });
+    map.on('mousemove', 'streets', ev => tip.setLngLat(ev.lngLat).setText(`${Math.round(ev.features[0].properties.sun_share * 100)}% in sun`).addTo(map));
+    map.on('mouseleave', 'streets', () => tip.remove());
+    loadTime();
   } catch (e) { setStatus(`Could not load the study area: ${e.message}`, true); }
 })();
 </script>

@@ -96,7 +96,7 @@ Every run writes `data/<area>/sources.json` saying which source, tiles, image da
 | 5 | Shadows | Step from each cell toward the sun; the cell is shaded if something tall enough blocks the ray | Shadow maps for 9 am, noon, 4 pm |
 | 6 | Scores | Sample each street every 2 m; sun share = sunny points / all points | Every street has a score |
 | 7 | Routing | Dijkstra with the cost below | Shortest and shade-first routes differ sensibly |
-| 8 | Web map | Small local server: click start and end, choose date, time and `a` | A new user can get both routes |
+| 8 | Web map | Small local server: click start and end, choose date, time and `a`. MapLibre map, flat or 3D, with the shade map drawn on the ground | A new user can get both routes |
 | 9 | Experiments | 100 random trips, several `a`, 9 am / noon / 4 pm, 21 Mar / Jun / Sep / Dec | Trade-off curves |
 | 10 | Validation | Compare predictions with photos | 60 checks and an accuracy figure |
 | 11 | Report | Results and limits | Report and demo ready |
