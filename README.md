@@ -4,6 +4,27 @@ A walking router that balances distance against sun exposure.
 
 **Core question:** How much extra walking buys how much less sun, and how does that change by hour and season?
 
+## Quick start (Windows PowerShell)
+
+```powershell
+cd D:\Noonless
+py -3.13 -m venv .venv                         # once
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -e .   # makes "python -m noonless" work
+.\.venv\Scripts\Activate.ps1                     # then "python" means the venv's Python
+
+python -m noonless all                 # stages 2-6 for the area in config.yaml
+python -m noonless web                 # open http://127.0.0.1:5000, click start and end
+python -m noonless experiments         # stage 9: trade-off curves (add --quick for a fast check)
+python -m pytest                       # unit tests
+```
+
+Other commands: `streets`, `heights`, `sun`, `shadows`, `scores`,
+`route --start 13.0436,80.2322 --end 13.0398,80.2360 --time 16:00 --a 2`.
+Options: `--date 2026-12-21`, `--times 09:00 12:00 16:00`, `--radius 1000`, `--lat`/`--lon` (try another place
+without editing the file), `--refresh` (download again).
+Downloads go to `data/<lat>_<lon>_r<radius>/`, pictures and tables to `outputs/<same name>/`.
+
 ---
 
 ## 0. Rules for Claude Code (read first)
@@ -57,9 +78,12 @@ Phone app, live navigation, slopes and terrain, cloud forecasting, the whole cit
 
 | Data | Source | Note |
 | --- | --- | --- |
-| Streets | OpenStreetMap via OSMnx, `network_type="walk"` | |
-| Building heights | Google Open Buildings 2.5D Temporal. Earth Engine: `GOOGLE/Research/open-buildings-temporal/v1` | Years 2016-2023, about 4 m real detail. Earth Engine needs an account; direct download from Google Cloud Storage is another option |
-| Tree heights | Meta/WRI canopy height, version 2. `s3://dataforgood-fb-data/forests/v2/global/dinov3_global_chm_v2_ml3/` | No AWS account needed. Image dates vary |
+| Streets | OpenStreetMap via OSMnx, `network_type="walk"` | ODbL 1.0, © OpenStreetMap contributors |
+| Building heights | Google Open Buildings 2.5D Temporal. Earth Engine: `GOOGLE/Research/open-buildings-temporal/v1` | Read directly from the public bucket `open-buildings-temporal-data` (no account). Years 2016-2023, about 4 m real detail. Covers the Global South only. CC BY 4.0 or ODbL 1.0. Cite Sirko et al. 2023, arXiv:2310.11622. Contains Copernicus Sentinel-2 data |
+| Tree heights | Meta/WRI canopy height, version 2. `s3://dataforgood-fb-data/forests/v2/global/dinov3_global_chm_v2_ml3/` | No AWS account needed. Image dates vary (T. Nagar: 2020-02-14). CC BY 4.0 per the AWS registry page; v2 not separately confirmed. Imagery © Maxar |
+| Fallback buildings | OpenStreetMap footprints with `height` or `building:levels` (× 3 m) | Used only when Google has no tile, and labelled `FALLBACK` in `sources.json`. Buildings with neither tag are left out |
+
+Every run writes `data/<area>/sources.json` saying which source, tiles, image dates and licence were used.
 
 ## 5. Stages
 
@@ -100,6 +124,13 @@ Cells under tree canopy count as shaded. Building footprints are not walkable gr
 - Building heights are estimates and new buildings may be missing.
 - A wide road drawn as one line may not match either footpath.
 - The result measures sun exposure, not temperature or health risk.
+- The model has not been checked against field photos yet (stage 10), so its accuracy is unknown.
+- Building heights (2023) and tree heights (T. Nagar images from 2020) come from different years.
+- Canopy is removed where Google sees a building, but the canopy model may still mistake some roofs for trees.
+- Shadows are only as sharp as the data: about 4 m for buildings, rounded to a 1 m grid.
+- Cloth awnings, shop canopies, flyovers and covered walkways are not in any layer.
+- Streets crossing the edge of the square are dropped, so routes stay inside it.
+- The OSM fallback has heights only for tagged buildings, so it underestimates shade.
 
 ## 9. Stretch goals
 
@@ -120,5 +151,5 @@ config.yaml study area and settings
 
 - [x] GitHub connected
 - [x] Stage 1: Python setup
-- [ ] Stages 2 to 9
+- [x] Stages 2 to 9, tested on T. Nagar at 500 m, 1 km and 2 km (and a London patch for the fallback)
 - [ ] Stages 10 to 11 (validation with photos, report)

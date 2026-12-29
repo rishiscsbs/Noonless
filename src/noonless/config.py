@@ -121,4 +121,7 @@ def load(path: str | Path | None = None, *, lat=None, lon=None, radius_m=None) -
     if tz == "auto":
         tz = find_timezone(lat, lon)
 
-    return Area(name=a.get("name", ""), lat=lat, lon=lon, radius_m=radius, epsg=epsg, timezone=tz, raw=raw)
+    name = a.get("name", "")
+    if lat != float(a["center_lat"]) or lon != float(a["center_lon"]):
+        name = f"Custom area ({lat:.4f}, {lon:.4f})"
+    return Area(name=name, lat=lat, lon=lon, radius_m=radius, epsg=epsg, timezone=tz, raw=raw)
